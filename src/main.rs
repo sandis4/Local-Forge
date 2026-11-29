@@ -489,22 +489,34 @@ fn is_project(p: &Path) -> bool {
     p.join("models").is_dir() || p.join("database").is_dir()
 }
 
+/// Поднимаемся от папки вверх, пока не найдём корень проекта. Нужно, чтобы
+/// exe из `target/release` (и любой вложенной папки) видел models/database.
+fn find_project(start: &Path) -> Option<PathBuf> {
+    let mut cur = Some(start);
+    for _ in 0..6 {
+        let p = cur?;
+        if is_project(p) {
+            return Some(p.to_path_buf());
+        }
+        cur = p.parent();
+    }
+    None
+}
+
 fn workspace(given: &Option<PathBuf>) -> Result<PathBuf, String> {
     if let Some(p) = given {
         return Ok(p.clone());
     }
     let cwd = std::env::current_dir().map_err(|e| crate::tf!("не смог определить рабочую папку: {e}", "failed to determine the working folder: {e}"))?;
-    if is_project(&cwd) {
-        return Ok(cwd);
+    if let Some(p) = find_project(&cwd) {
+        return Ok(p);
     }
-    // Двойной клик: cwd — папка с exe (например "Learning on CPU" внутри проекта).
-    // Тогда рабочей папкой берём корень проекта рядом с ней.
+    // Двойной клик по exe: cwd может быть target/release или установочной
+    // папкой. Ищем корень проекта вверх от самой папки с exe.
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            for cand in [dir.to_path_buf(), dir.join("..")] {
-                if is_project(&cand) {
-                    return Ok(cand);
-                }
+            if let Some(p) = find_project(dir) {
+                return Ok(p);
             }
         }
     }
