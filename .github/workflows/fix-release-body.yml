@@ -1,0 +1,21 @@
+name: Fix release body
+
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Update release body
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit v0.2.0-beta.2 \
+            --notes-file release-notes-0.2.0-beta.2.md \
+            --prerelease
