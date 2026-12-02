@@ -118,6 +118,9 @@ class TrainingConfig:
     lisa_interval: int = 50        # менять активные слои каждые N шагов
     offload_dir: str = "offload"   # папка дискового offload для огромных моделей
 
+    # Устройство: auto | cpu | cuda. auto — CUDA, если доступна, иначе CPU.
+    device: str = "auto"
+
     # Смешанная точность: форвард в половинной точности, шаги — в полной
     amp: bool = True               # AMP вкл (ускорение + меньше памяти под активации)
     amp_dtype: str = "auto"        # auto | bf16 | fp16 (auto: fp16 на CUDA, bf16 на CPU)

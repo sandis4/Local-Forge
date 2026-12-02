@@ -235,6 +235,50 @@ Python может оказаться не там, где ожидается: н�
 
 ---
 
+## 6. Выбор CPU / GPU
+
+### Что добавлено
+Общая настройка **Настройки → Устройство → Авто / CPU / GPU**. Одна на весь
+проект: применяется к чату и к обучению.
+
+- **Авто** — для обучения CUDA, если доступна, иначе CPU; для чата CPU
+  (консервативно, чтобы 9B-модель не улетела в 8 ГБ VRAM).
+- **CPU** — принудительно CPU.
+- **GPU** — принудительно CUDA.
+
+CLI: `--device auto|cpu|cuda`; конфиг: `config.device`.
+
+### Чат
+- transformers: при GPU модель после загрузки переносится `model.to("cuda")`;
+  если `torch.cuda.is_available() == False` — понятная ошибка с просьбой
+  поставить CUDA-сборку PyTorch/драйвер. MoE-стриминг на GPU отключается.
+- GGUF: если рядом с `llama-server` есть `ggml-cuda.dll`/`libggml-cuda.so`,
+  добавляется `-ngl 99`; иначе предупреждение и CPU (в релизе llama.cpp
+  CPU-сборка).
+
+### Обучение
+- `--device cuda` без CUDA → `SystemExit` (без тихого отката).
+- `--device cpu` — даже если CUDA есть.
+- mmap-модель на GPU не переносится: нужен `--quant4 on` или модель
+  меньше VRAM; тренер пишет это в лог.
+
+### Ограничения
+- Нужна CUDA-сборка PyTorch (на Windows `pip install torch` обычно даёт
+  CUDA; Linux `setup.sh` ставит CPU-сборку — для GPU переустановить вручную).
+- Для GGUF нужна CUDA-сборка llama.cpp; текущий `llama_bin` — CPU.
+- Настройка «GPU» без драйвера/сборки не «схитрит» и не переключится молча
+  на CPU — будет ошибка.
+
+### Файлы
+- `src/settings.rs` — `device`.
+- `src/gui.rs` — карточка «Устройство», передача в чат/обучение.
+- `src/chat.rs` — `device` в команде `load`.
+- `src/main.rs` — `Launch.device`, `--device`.
+- `python/config.py`, `python/main.py`, `python/trainer.py` — выбор устройства.
+- `python/chat_engine.py` — GPU в transformers и `-ngl` в GGUF.
+
+---
+
 ## Проверка
 
 - `cargo test --all-targets` — 18 passed (на момент записи).

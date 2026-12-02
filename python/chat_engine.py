@@ -118,6 +118,13 @@ def help_text(exe):
     return _HELP_CACHE[exe]
 
 
+def _llama_has_cuda(exe):
+    """Есть ли рядом с llama-server CUDA-библиотеки (ggml-cuda)."""
+    base = os.path.dirname(os.path.abspath(exe))
+    return any(os.path.isfile(os.path.join(base, n)) for n in
+               ("ggml-cuda.dll", "libggml-cuda.so", "ggml-cuda.so"))
+
+
 def supports_flag(exe, *names):
     text = help_text(exe)
     return any(n in text for n in names)
@@ -912,12 +919,14 @@ class _ServerExit(RuntimeError):
 
 
 class GgufBackend:
-    def __init__(self, model, threads, ctx, kv_type="f16", moe_lazy=False):
+    def __init__(self, model, threads, ctx, kv_type="f16", moe_lazy=False, device="auto"):
         self.model = model
         self.threads = max(1, min(int(threads), physical_cores()))
         self.ctx = ctx
         self.kv_type = kv_type
         self.moe_lazy = bool(moe_lazy)
+        self.device = str(device or "auto").lower()
+        self.gpu_offload = False
         self.proc = None
         self.port = None
         self.native_reasoning = False
@@ -1026,6 +1035,13 @@ class GgufBackend:
         if self.moe_lazy:
             emit({"ev": "loading", "message":
                   "GGUF MoE: mmap без прогрева, страницы выгружаются после ответа (эксперимент)"})
+        want_gpu = self.device in ("cuda", "gpu")
+        if want_gpu:
+            if _llama_has_cuda(exe):
+                emit({"ev": "loading", "message": "GGUF: offload слоёв на GPU (-ngl 99)"})
+            else:
+                emit({"ev": "loading", "message":
+                      "llama_bin без CUDA — GGUF останется на CPU (нужна CUDA-сборка llama.cpp)"})
         try:
             size = os.path.getsize(self.model)
         except OSError:
@@ -1092,6 +1108,10 @@ class GgufBackend:
             # Прогрев трогает веса всех экспертов; без него первый ответ
             # читает с SSD только реально выбранных.
             cmd.append("--no-warmup")
+        if self.device in ("cuda", "gpu") and _llama_has_cuda(exe):
+            # GGUF-путь: все слои на GPU, если llama_bin собран с CUDA.
+            cmd += ["-ngl", "99"]
+            self.gpu_offload = True
         if self.kv_type and self.kv_type != "f16":
             # Сжатый KV-кэш экономит RAM на длинном контексте (как в Unsloth).
             cmd += ["-ctk", self.kv_type, "-ctv", self.kv_type]
@@ -1116,6 +1136,8 @@ class GgufBackend:
                 with urllib.request.urlopen(url, timeout=2) as r:
                     if r.status == 200:
                         note = " · MoE mmap" if self.moe_lazy else ""
+                        if self.gpu_offload:
+                            note += " · GPU"
                         return "llama.cpp, контекст %d, потоков %d%s" % (self.ctx, self.threads, note)
             except Exception:
                 pass
@@ -1303,11 +1325,12 @@ class GgufBackend:
 
 
 class TransformersBackend:
-    def __init__(self, model, adapter, threads, moe_lazy=False):
+    def __init__(self, model, adapter, threads, moe_lazy=False, device="auto"):
         self.model_path = model
         self.adapter = adapter
         self.threads = max(1, min(int(threads), physical_cores()))
         self.moe_lazy = bool(moe_lazy)
+        self.device = str(device or "auto").lower()
         self.model = None
         self.tokenizer = None
         self._trim = None
@@ -1316,6 +1339,12 @@ class TransformersBackend:
         import torch
         from transformers import AutoTokenizer
         from model_loader import load_model_auto, trim_expert_pages
+
+        want_gpu = self.device in ("cuda", "gpu")
+        if want_gpu and not torch.cuda.is_available():
+            raise RuntimeError(
+                "GPU выбран, но torch.cuda.is_available() == False: нужна CUDA-сборка "
+                "PyTorch и драйвер NVIDIA. Поставь PyTorch с CUDA или выбери CPU.")
 
         torch.set_num_threads(max(1, self.threads))
         emit({"ev": "loading", "message": "Загрузка " + self.model_path + " (mmap/offload)…"})
@@ -1327,6 +1356,10 @@ class TransformersBackend:
             self.tokenizer.pad_token = self.tokenizer.eos_token
         has_adapter = bool(self.adapter and os.path.exists(os.path.join(self.adapter, "adapter_config.json")))
         use_lazy = self.moe_lazy
+        if use_lazy and want_gpu:
+            emit({"ev": "loading", "message":
+                  "MoE-стриминг работает только на CPU — выключаю для GPU"})
+            use_lazy = False
         if use_lazy and has_adapter:
             emit({"ev": "loading", "message": "MoE-поток несовместим с LoRA — гружу обычным путём"})
             use_lazy = False
@@ -1341,12 +1374,19 @@ class TransformersBackend:
                 model = model.merge_and_unload()
             except Exception:
                 pass
+        if want_gpu and not info.get("quant"):
+            try:
+                model = model.to("cuda")
+            except Exception as e:  # noqa: BLE001
+                raise RuntimeError(f"не удалось перенести модель на GPU: {e}")
         self.model = model
         if info.get("moe_stream"):
             emit({"ev": "loading", "message": "MoE: эксперты читаются с SSD по требованию (эксперимент)"})
         elif info.get("moe_lazy"):
             self._trim = trim_expert_pages
             emit({"ev": "loading", "message": "MoE: эксперты читаются с SSD по требованию (эксперимент)"})
+        if want_gpu:
+            return "transformers, GPU (CUDA)"
         where = "mmap" if info.get("mmap") else "RAM"
         return "transformers, веса в " + where
 
@@ -1524,14 +1564,15 @@ def main():
             threads = int(req.get("threads") or os.cpu_count() or 4)
             ctx = int(req.get("ctx") or CTX_DEFAULT)
             moe_lazy = bool(req.get("moe_lazy"))
+            device = str(req.get("device") or "auto")
             try:
                 kv_type = req.get("kv_type") or "f16"
                 with backend_lock:
                     if model.lower().endswith(".gguf"):
-                        backend = GgufBackend(model, threads, ctx, kv_type, moe_lazy)
+                        backend = GgufBackend(model, threads, ctx, kv_type, moe_lazy, device)
                         backend_kind = "gguf"
                     else:
-                        backend = TransformersBackend(model, adapter, threads, moe_lazy)
+                        backend = TransformersBackend(model, adapter, threads, moe_lazy, device)
                         backend_kind = "transformers"
                     info = backend.start()
                 emit({"ev": "ready", "backend": backend_kind, "info": info})

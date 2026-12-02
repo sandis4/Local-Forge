@@ -18,6 +18,8 @@ pub struct AppSettings {
     pub chat_kv: String,
     /// Экспериментальный ленивый MoE: эксперты читаются с SSD по требованию.
     pub chat_moe_lazy: bool,
+    /// auto | cpu | cuda — где считать чат и обучение.
+    pub device: String,
     pub chat_max_tokens: u32,
     pub chat_temp: f32,
     /// Публичный OpenAI-совместимый API к текущей модели (Radmin VPN).
@@ -56,6 +58,7 @@ impl Default for AppSettings {
             chat_ctx: 2048,
             chat_kv: "f16".into(),
             chat_moe_lazy: false,
+            device: "auto".into(),
             chat_max_tokens: 256,
             chat_temp: 0.7,
             chat_api: false,

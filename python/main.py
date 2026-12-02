@@ -83,6 +83,7 @@ def main():
     parser.add_argument("--liger", dest="liger", action="store_true", default=None, help="Patch model with Liger Triton kernels (+20%% speed, -60%% mem; Linux+CUDA only)")
     parser.add_argument("--quant4", type=str, default=None, choices=["auto", "on", "off"], help="4-bit NF4 base weights: auto=on CUDA when bf16 exceeds VRAM (None=auto)")
     parser.add_argument("--moe_lazy", dest="moe_lazy", action="store_true", default=None, help="Experimental: stream MoE expert weights from SSD during LoRA training (very slow, LoRA only)")
+    parser.add_argument("--device", type=str, default=None, choices=["auto", "cpu", "cuda"], help="Compute device: auto=CUDA if available, cpu, cuda (None=auto)")
     parser.add_argument("--packing", action="store_true", help="Склеивать диалоги в одно окно max_length (между документами блочная маска внимания)")
     parser.add_argument("--group_by_length", action="store_true", help="Сортировать сэмплы по длине внутри окна — убирает разброс длин в батче")
     parser.add_argument("--length_window", type=int, default=64, help="Размер окна для length grouping (сколько сэмплов сортируются вместе)")
@@ -188,6 +189,7 @@ def main():
         (args.attn, "attn"),
         (args.length_window, "length_window"),
         (args.moe_lazy, "moe_lazy"),
+        (args.device, "device"),
     ]
     for value, attr in simple_overrides:
         if value is not None:

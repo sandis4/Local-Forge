@@ -783,6 +783,7 @@ impl GuiApp {
         self.chat.ctx = self.settings.chat_ctx.to_string();
         self.chat.kv_type = self.settings.chat_kv.clone();
         self.chat.moe_lazy = self.settings.chat_moe_lazy;
+        self.chat.device = self.settings.device.clone();
         self.chat.max_tokens = self.settings.chat_max_tokens.to_string();
         self.chat.temp = format!("{}", self.settings.chat_temp);
         self.chat.agent = self.settings.chat_agent;
@@ -980,7 +981,10 @@ impl GuiApp {
     }
 
     fn start_training(&mut self) {
-        let launch = self.form.launch(&self.base);
+        let mut launch = self.form.launch(&self.base);
+        if self.settings.device != "auto" {
+            launch.device = self.settings.device.clone();
+        }
         match launch.spawn() {
             Ok(runner) => {
                 self.runner = Some(runner);
@@ -1951,6 +1955,38 @@ impl GuiApp {
                     "Экспериментально: transformers — эксперты читаются с SSD по требованию; GGUF — mmap без прогрева и сброс страниц после ответа. Сильно нагружает диск и CPU.",
                 )));
             }
+        });
+
+        ui.add_space(10.0);
+        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(self.theme.section(tr("Устройство")));
+            ui.horizontal(|ui| {
+                ui.label(self.theme.label(tr("Считать на")));
+                let cur = match self.settings.device.as_str() {
+                    "cpu" => "CPU",
+                    "cuda" | "gpu" => "GPU",
+                    _ => tr("Авто"),
+                };
+                if let Some(v) =
+                    theme::segmented(ui, &self.theme, &[tr("Авто"), "CPU", "GPU"], cur)
+                {
+                    let mode = if v == "CPU" {
+                        "cpu"
+                    } else if v == "GPU" {
+                        "cuda"
+                    } else {
+                        "auto"
+                    };
+                    if mode != self.settings.device {
+                        self.settings.device = mode.to_string();
+                        dirty = true;
+                    }
+                }
+            });
+            ui.label(self.theme.label(tr(
+                "GPU требует CUDA-сборку PyTorch и драйвер NVIDIA; для GGUF — CUDA-сборку llama.cpp. В релизе llama.cpp CPU-сборка, поэтому GGUF останется на CPU.",
+            )));
         });
 
         ui.add_space(10.0);

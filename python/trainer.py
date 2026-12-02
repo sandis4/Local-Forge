@@ -131,7 +131,18 @@ class CPUTrainer:
         )
         self.stop_requested = False
         self._tune_mode = getattr(config, "tune_mode", "lora")
-        self.device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        want_device = str(getattr(config, "device", "auto") or "auto").lower()
+        if want_device in ("gpu", "cuda"):
+            if not torch.cuda.is_available():
+                raise SystemExit(
+                    "[Device] GPU запрошен (--device cuda), но torch.cuda.is_available() == False. "
+                    "Нужна CUDA-сборка PyTorch и драйвер NVIDIA.")
+            self.device = "cuda:0"
+        elif want_device == "cpu":
+            self.device = "cpu"
+        else:
+            self.device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        print(f"[Device] Выбрано устройство: {self.device}")
         self._opt = None          # текущий оптимизатор (для команды save и state-снапшотов)
         self._sched = None        # текущий шедулер
         self._global_step = 0
@@ -312,7 +323,7 @@ class CPUTrainer:
         bf16 не требует GradScaler (широкая экспонента — нет переполнений)."""
         want = getattr(self.config, "amp", True)
         pref = getattr(self.config, "amp_dtype", "auto")
-        cuda = torch.cuda.is_available()
+        cuda = self.device.startswith("cuda")
         self._amp_device = "cuda" if cuda else "cpu"
         self._scaler = None
         if not want:
@@ -652,13 +663,16 @@ class CPUTrainer:
         bf16-малютку тянем на CUDA целиком; mmap-гиганта оставляем на CPU."""
         if not torch.cuda.is_available():
             return
+        if self.device == "cpu":
+            print("[Device] Выбран CPU — CUDA не используем.")
+            return
         if (load_info or {}).get("quant"):
             print(f"[Device] Квантованная модель уже на GPU.")
             return
         try:
             if (load_info or {}).get("mmap"):
-                print("[Device] CUDA есть, но модель на mmap — считаю на CPU "
-                      "(для GPU нужен --quant4 on).")
+                print("[Device] GPU запрошен, но модель на mmap — считаю на CPU "
+                      "(для GPU нужен --quant4 on или модель меньшего размера).")
                 return
             self.model.to(self.device)
             print(f"[Device] Модель целиком на {self.device}.")
