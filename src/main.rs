@@ -20,6 +20,7 @@ mod models;
 mod parse;
 mod runner;
 mod settings;
+mod setup_check;
 mod sysinfo;
 mod theme;
 mod ui;
@@ -646,7 +647,7 @@ fn default_model(ws: &Path) -> String {
 /// Строку "python" отдавать нельзя: когда рабочая папка — корень проекта,
 /// Windows первым находит лежащий там пустой файл `python` без расширения
 /// и падает с «не удалось запустить».
-fn resolve_python(explicit: Option<&String>) -> String {
+pub(crate) fn resolve_python(explicit: Option<&String>, ws: Option<&std::path::Path>) -> String {
     if let Some(p) = explicit {
         let p = p.trim();
         if !p.is_empty() {
@@ -670,7 +671,14 @@ fn resolve_python(explicit: Option<&String>) -> String {
             } else {
                 ("bin", &["python3", "python"])
             };
-            for cand in [dir.join(".venv"), dir.join("python").join(".venv")] {
+            let mut venv_dirs = vec![dir.join(".venv"), dir.join("python").join(".venv")];
+            if let Some(w) = ws {
+                // setup.bat / setup.sh создаёт .venv в рабочей папке проекта,
+                // а exe может лежать в target/release.
+                venv_dirs.push(w.join(".venv"));
+                venv_dirs.push(w.join("python").join(".venv"));
+            }
+            for cand in venv_dirs {
                 for name in venv_names {
                     let py = cand.join(venv_bin).join(name);
                     if py.is_file() {
@@ -725,7 +733,7 @@ fn build_launch(a: &RunArgs) -> Result<Launch, String> {
     let model = a.model.clone().unwrap_or_else(|| default_model(&ws));
     let data = resolve_data(&a.data, &ws);
     Ok(Launch {
-        python: resolve_python(a.common.python.as_ref()),
+        python: resolve_python(a.common.python.as_ref(), Some(&ws)),
         engine,
         ws,
         model,
@@ -848,7 +856,7 @@ fn run_doctor(a: DoctorArgs) -> Result<i32, String> {
             ws.join(p)
         }
     };
-    let python = resolve_python(a.common.python.as_ref());
+    let python = resolve_python(a.common.python.as_ref(), Some(&ws));
     doctor::run(&python, &engine, &model_path)
         .map_err(|e| crate::tf!("не удалось запустить '{python}': {e}", "failed to start '{python}': {e}"))
 }

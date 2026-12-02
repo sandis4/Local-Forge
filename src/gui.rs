@@ -278,6 +278,18 @@ impl Form {
     }
 }
 
+struct SetupState {
+    rx: Option<std::sync::mpsc::Receiver<crate::setup_check::Report>>,
+    report: Option<crate::setup_check::Report>,
+    dismissed: bool,
+}
+
+impl Default for SetupState {
+    fn default() -> Self {
+        Self { rx: None, report: None, dismissed: false }
+    }
+}
+
 pub struct GuiApp {
     theme: Theme,
     base: Launch,
@@ -310,6 +322,7 @@ pub struct GuiApp {
     quitting: bool,
     exit_code: Option<i32>,
     error: Option<String>,
+    setup: SetupState,
 }
 
 const BOOL_FLAGS: &[&str] = &[
@@ -485,6 +498,63 @@ fn ok_color() -> egui::Color32 {
     egui::Color32::from_rgb(0x6D, 0xD5, 0x8C)
 }
 
+fn open_url(url: &str) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+}
+
+/// Открыть setup.bat/setup.sh в отдельном терминале: установка зависимостей.
+fn run_setup(ws: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        if ws.join("setup.bat").is_file() {
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "start", "", "setup.bat"])
+                .current_dir(ws)
+                .spawn();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if ws.join("setup.sh").is_file() {
+            for term in ["x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal"] {
+                let mut c = std::process::Command::new(term);
+                if term == "gnome-terminal" {
+                    c.args(["--", "bash", "setup.sh"]);
+                } else {
+                    c.args(["-e", "bash", "setup.sh"]);
+                }
+                if c.current_dir(ws).spawn().is_ok() {
+                    return;
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let sh = ws.join("setup.sh");
+        if sh.is_file() {
+            let _ = std::process::Command::new("open")
+                .arg("-a")
+                .arg("Terminal")
+                .arg(&sh)
+                .spawn();
+        }
+    }
+}
+
 impl GuiApp {
     pub fn new(cc: &eframe::CreationContext<'_>, base: Launch) -> Self {
         Theme::install_fonts(&cc.egui_ctx);
@@ -526,9 +596,10 @@ impl GuiApp {
             quitting: false,
             exit_code: None,
             error: None,
+            setup: SetupState::default(),
         };
         // Никакого Python при старте: окно появляется сразу.
-        // Проверка запускается при входе на «Обучение» или по кнопке.
+        // Проверка ресурсов запускается из run() после загрузки настроек.
         app
     }
 
@@ -969,8 +1040,175 @@ impl GuiApp {
     }
 }
 
+impl GuiApp {
+    /// Проверка обязательных ресурсов (Python/модули/llama-server).
+    fn start_setup_check(&mut self, refresh: bool) {
+        let python = if !self.settings.python.trim().is_empty() {
+            self.settings.python.trim().to_string()
+        } else if refresh {
+            crate::resolve_python(None, Some(&self.base.ws))
+        } else {
+            self.base.python.clone()
+        };
+        self.base.python = python.clone();
+        self.setup.rx = Some(crate::setup_check::start(python, self.base.ws.clone()));
+        self.setup.report = None;
+        self.setup.dismissed = false;
+    }
+
+    fn poll_setup(&mut self, ctx: &egui::Context) {
+        let msg = match &self.setup.rx {
+            Some(rx) => rx.try_recv(),
+            None => return,
+        };
+        match msg {
+            Ok(report) => {
+                self.setup.report = Some(report);
+                self.setup.rx = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(150));
+            }
+            Err(_) => self.setup.rx = None,
+        }
+    }
+
+    fn draw_setup_window(&mut self, ctx: &egui::Context) {
+        let Some(r) = self.setup.report.clone() else { return };
+        let bad = !r.python_ok || !r.missing.is_empty() || !r.llama_ok;
+        if !bad || self.setup.dismissed {
+            return;
+        }
+        let mut open = true;
+        let mut download = false;
+        let mut install = false;
+        let mut recheck = false;
+        let mut go_settings = false;
+        let mut dismiss = false;
+
+        egui::Window::new(tr("Обязательные ресурсы"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_width(560.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label(self.theme.label(tr(
+                    "Для чата и обучения нужны Python 3.10+ и его модули. Проверь окружение:",
+                )));
+                ui.add_space(6.0);
+                if r.python_ok {
+                    ui.label(crate::tf!(
+                        "Python: {}",
+                        "Python: {}",
+                        r.exe.clone().unwrap_or_else(|| r.python.clone())
+                    ));
+                } else {
+                    ui.label(
+                        egui::RichText::new(crate::tf!(
+                            "Python не запускается: {}. Проверь путь в Настройках или установи Python 3.10+.",
+                            "Python did not start: {}. Check the path in Settings or install Python 3.10+.",
+                            r.error.clone().unwrap_or_else(|| r.python.clone())
+                        ))
+                        .color(self.theme.pal.error),
+                    );
+                }
+                if !r.missing.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(self.theme.label(tr("Не найдены модули Python:")));
+                    for m in &r.missing {
+                        ui.label(self.theme.mono(m.clone(), 12.0));
+                    }
+                }
+                if !r.llama_ok {
+                    ui.add_space(4.0);
+                    ui.label(self.theme.label(tr(
+                        "llama-server не найден в llama_bin — GGUF-чат не запустится.",
+                    )));
+                }
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    if !r.python_ok
+                        && theme::button(
+                            ui,
+                            &self.theme,
+                            tr("Скачать Python"),
+                            ButtonKind::Filled,
+                            true,
+                        )
+                        .clicked()
+                    {
+                        download = true;
+                    }
+                    if !r.missing.is_empty()
+                        && theme::button(
+                            ui,
+                            &self.theme,
+                            tr("Установить зависимости"),
+                            ButtonKind::Tonal,
+                            true,
+                        )
+                        .clicked()
+                    {
+                        install = true;
+                    }
+                    if theme::button(
+                        ui,
+                        &self.theme,
+                        tr("Проверить снова"),
+                        ButtonKind::Text,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        recheck = true;
+                    }
+                    if theme::button(
+                        ui,
+                        &self.theme,
+                        tr("Открыть настройки"),
+                        ButtonKind::Text,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        go_settings = true;
+                    }
+                    if theme::button(ui, &self.theme, tr("Закрыть"), ButtonKind::Text, true)
+                        .clicked()
+                    {
+                        dismiss = true;
+                    }
+                });
+                ui.add_space(6.0);
+                ui.label(self.theme.label(tr(
+                    "Свой python.exe можно указать в Настройки → Пути. После установки нажми «Проверить снова».",
+                )));
+            });
+
+        if download {
+            open_url("https://www.python.org/downloads/");
+        }
+        if install {
+            run_setup(&self.base.ws);
+        }
+        if recheck {
+            self.start_setup_check(true);
+        }
+        if go_settings {
+            self.tab = Tab::Settings;
+            self.setup.dismissed = true;
+        }
+        if dismiss || !open {
+            self.setup.dismissed = true;
+        }
+    }
+
+}
+
 impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_setup(ctx);
         self.chat.poll_scan(&self.base.ws);
         self.chat.poll_params();
         if !self.splash_fading
@@ -1225,6 +1463,8 @@ impl eframe::App for GuiApp {
         }
 
         self.sync_chat_settings();
+
+        self.draw_setup_window(ctx);
 
         if self.splash_alpha > 0.001 {
             self.draw_splash(ctx);
@@ -2433,6 +2673,7 @@ pub fn run(base: Launch, autostart: bool, start_tab: &str, theme_name: Option<&s
             app.theme_dark = dark;
             app.set_theme(dark);
             app.apply_settings();
+            app.start_setup_check(false);
             app.theme.apply(&cc.egui_ctx);
             app.tab = match start_tab {
                 "train" => Tab::Train,
