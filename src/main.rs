@@ -141,6 +141,9 @@ struct RunArgs {
     lisa_interval: Option<u64>,
     #[arg(long, default_value = "auto", value_parser = ["auto", "on", "off"])]
     quant4: String,
+    /// Эксперимент: читать веса MoE-экспертов с SSD во время LoRA-обучения
+    #[arg(long)]
+    moe_lazy: bool,
     #[arg(long, default_value = "auto", value_parser = ["auto", "sdpa", "fa2"])]
     attn: String,
     #[arg(long)]
@@ -268,6 +271,7 @@ pub struct Launch {
     pub lisa_layers: Option<u32>,
     pub lisa_interval: Option<u32>,
     pub quant4: String,
+    pub moe_lazy: bool,
     pub attn: String,
     pub liger: bool,
     pub compile: bool,
@@ -365,6 +369,9 @@ impl Launch {
         push_num(&mut args, "--lisa_interval", self.lisa_interval.map(|v| v as u64));
         args.push("--quant4".into());
         args.push(self.quant4.clone());
+        if self.moe_lazy {
+            args.push("--moe_lazy".into());
+        }
         args.push("--attn".into());
         args.push(self.attn.clone());
         if self.liger {
@@ -748,6 +755,7 @@ fn build_launch(a: &RunArgs) -> Result<Launch, String> {
         lisa_layers: a.lisa_layers.map(|v| v as u32),
         lisa_interval: a.lisa_interval.map(|v| v as u32),
         quant4: a.quant4.clone(),
+        moe_lazy: a.moe_lazy,
         attn: a.attn.clone(),
         liger: a.liger,
         compile: a.compile,

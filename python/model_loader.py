@@ -344,6 +344,27 @@ def _stream_specs(model, alias):
     return specs
 
 
+class _StreamLinear(torch.autograd.Function):
+    """linear(x, W) с W с диска: в графе не держим W, в backward читаем снова.
+
+    Для инференса это обычный forward; для обучения базовые веса экспертов
+    заморожены, поэтому нужен только grad по x.
+    """
+
+    @staticmethod
+    def forward(ctx, x, cache, key, idx):
+        ctx.cache = cache
+        ctx.key = key
+        ctx.idx = idx
+        w = cache.tensor(key) if idx is None else cache.slice(key, idx)
+        return torch.nn.functional.linear(x, w)
+
+    @staticmethod
+    def backward(ctx, grad_out):
+        w = ctx.cache.tensor(ctx.key) if ctx.idx is None else ctx.cache.slice(ctx.key, ctx.idx)
+        return grad_out @ w, None, None, None
+
+
 def _make_stream_forward(module, cache, name, stacked, gu_key, down_key, per_expert):
     """forward, повторяющий штатную математику экспертов, но веса читает с диска."""
     num_experts = int(module.num_experts)
@@ -361,16 +382,14 @@ def _make_stream_forward(module, cache, name, stacked, gu_key, down_key, per_exp
             pos, tok = torch.where(mask[e])
             x = hidden_states[tok]
             if stacked:
-                gu = cache.slice(gu_key, e)
-                down = cache.slice(down_key, e)
-                gate, up = torch.nn.functional.linear(x, gu).chunk(2, dim=-1)
+                gate, up = _StreamLinear.apply(x, cache, gu_key, e).chunk(2, dim=-1)
+                down = _StreamLinear.apply(act_fn(gate) * up, cache, down_key, e)
             else:
                 gk, uk, dk = per_expert[e]
-                gate = torch.nn.functional.linear(x, cache.tensor(gk))
-                up = torch.nn.functional.linear(x, cache.tensor(uk))
-                down = cache.tensor(dk)
-            y = torch.nn.functional.linear(act_fn(gate) * up, down)
-            y = y * top_k_weights[tok, pos, None]
+                gate = _StreamLinear.apply(x, cache, gk, None)
+                up = _StreamLinear.apply(x, cache, uk, None)
+                down = _StreamLinear.apply(act_fn(gate) * up, cache, dk, None)
+            y = down * top_k_weights[tok, pos, None]
             final.index_add_(0, tok, y.to(final.dtype))
         return final
 

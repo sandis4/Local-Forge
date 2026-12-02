@@ -366,6 +366,13 @@ class CPUTrainer:
             if self._weights_file(ft_ckpt) is not None:
                 print(f" Full-веса прошлого запуска найдены в '{ft_ckpt}' — продолжаю с них.")
                 load_src = ft_ckpt
+        moe_lazy = bool(getattr(self.config, "moe_lazy", False))
+        if moe_lazy and self._tune_mode != "lora":
+            print("[MoE] Потоковые эксперты поддерживают только LoRA — режим выключен.")
+            moe_lazy = False
+        if moe_lazy and getattr(self.config, "compile", False):
+            print("[MoE] Потоковые эксперты несовместимы с torch.compile — режим выключен.")
+            moe_lazy = False
         try:
             self.model, load_info = load_model_auto(
                 load_src,
@@ -374,11 +381,14 @@ class CPUTrainer:
                 force_mmap=getattr(self.config, "force_mmap", None),
                 attn=getattr(self.config, "attn", "auto"),
                 quant4=getattr(self.config, "quant4", "auto"),
+                moe_lazy=moe_lazy,
             )
             if load_info["mmap"]:
                 print(f" Модель больше RAM ({load_info['weights_gb']:.1f} ГБ) — mmap-режим, веса лежат на диске.")
             else:
                 print(f" Модель ({load_info['weights_gb']:.1f} ГБ) загружена в RAM обычным способом.")
+            if load_info.get("moe_stream"):
+                print("[MoE] Эксперты читаются с SSD по требованию (эксперимент, только LoRA).")
             self._model_family = self._detect_model_family()
             self._place_model(load_info)
         except Exception as e:

@@ -78,6 +78,7 @@ struct Form {
     lisa_layers: String,
     lisa_interval: String,
     quant4: String,
+    moe_lazy: bool,
     attn: String,
     liger: bool,
     compile: bool,
@@ -142,6 +143,7 @@ impl Form {
             lisa_layers: l.lisa_layers.map(|v| v.to_string()).unwrap_or_default(),
             lisa_interval: l.lisa_interval.map(|v| v.to_string()).unwrap_or_default(),
             quant4: l.quant4.clone(),
+            moe_lazy: l.moe_lazy,
             attn: l.attn.clone(),
             liger: l.liger,
             compile: l.compile,
@@ -193,6 +195,7 @@ impl Form {
             lisa_layers: num_or(&self.lisa_layers, 0),
             lisa_interval: num_or(&self.lisa_interval, 50),
             quant4: self.quant4.clone(),
+            moe_lazy: self.moe_lazy,
             attn: self.attn.clone(),
             liger: self.liger,
             compile: self.compile,
@@ -251,6 +254,7 @@ impl Form {
         l.lisa_layers = opt_num(&self.lisa_layers);
         l.lisa_interval = opt_num(&self.lisa_interval);
         l.quant4 = s.quant4;
+        l.moe_lazy = s.moe_lazy;
         l.attn = s.attn;
         l.liger = s.liger;
         l.compile = s.compile;
@@ -311,7 +315,7 @@ pub struct GuiApp {
 const BOOL_FLAGS: &[&str] = &[
     "amp", "no_amp", "no_grad_checkpointing", "gradient_checkpointing",
     "liger", "compile", "packing", "group_by_length", "cache", "no_cache",
-    "auto", "no_auto", "no_state_save", "no_resume_state", "kd",
+    "auto", "no_auto", "no_state_save", "no_resume_state", "kd", "moe_lazy",
 ];
 
 /// Разбивает строку команды на флаги с учётом кавычек и `--flag=value`.
@@ -402,6 +406,7 @@ fn apply_flags(form: &mut Form, text: &str) -> (usize, usize, Vec<String>) {
             "packing" => Some((&mut form.packing, true)),
             "group_by_length" => Some((&mut form.group_by_length, true)),
             "kd" => Some((&mut form.kd, true)),
+            "moe_lazy" => Some((&mut form.moe_lazy, true)),
             "cache" => Some((&mut form.cache, true)),
             "no_cache" => Some((&mut form.cache, false)),
             _ => None,
@@ -2076,6 +2081,10 @@ impl GuiApp {
             combo_row(ui, &self.theme, tr("Точность весов (dtype)"), &mut self.form.dtype, &["auto", "bf16", "fp16", "fp32"]);
             combo_row(ui, &self.theme, "AMP dtype", &mut self.form.amp_dtype, &["auto", "bf16", "fp16"]);
             combo_row(ui, &self.theme, tr("4-битные веса (QLoRA)"), &mut self.form.quant4, &["auto", "on", "off"]);
+            ui.checkbox(&mut self.form.moe_lazy, tr("MoE: потоковые эксперты с SSD (эксперимент, только LoRA)"));
+            if self.form.moe_lazy {
+                ui.label(self.theme.label(tr("Эксперты читаются с SSD на каждом шаге: очень медленно и сильно грузит диск. Работает только с LoRA.")));
+            }
             ui.checkbox(&mut self.form.amp, tr("AMP — смешанная точность"));
             ui.checkbox(&mut self.form.grad_checkpointing, tr("Gradient checkpointing (меньше RAM, медленнее)"));
             pair(ui, &self.theme, tr("LISA: слоёв (0 = все)"), &mut self.form.lisa_layers, "0", tr("LISA: интервал"), &mut self.form.lisa_interval, "50");

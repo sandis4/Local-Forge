@@ -39,6 +39,7 @@ pub struct Settings {
     pub lisa_layers: u32,
     pub lisa_interval: u32,
     pub quant4: String,
+    pub moe_lazy: bool,
     pub attn: String,
     pub liger: bool,
     pub compile: bool,
