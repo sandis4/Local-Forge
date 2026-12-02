@@ -18,6 +18,10 @@ pub struct Report {
     pub exe: Option<String>,
     pub python_ok: bool,
     pub missing: Vec<String>,
+    /// None — проверить не удалось, false — torch без CUDA.
+    pub cuda: Option<bool>,
+    pub torch_cuda: Option<String>,
+    pub gpu: Option<String>,
     pub llama_ok: bool,
     pub error: Option<String>,
 }
@@ -35,10 +39,20 @@ pub fn probe(python: &str, ws: &Path) -> Report {
     let mut r = Report { python: python.to_string(), ..Default::default() };
     let script = format!(
         concat!(
-            "import importlib.util as u,json,sys;",
-            "mods={};",
-            "print(json.dumps({{'exe':sys.executable,",
-            "'missing':[m for m in mods if u.find_spec(m) is None]}}))"
+            "import importlib.util as u,json,sys\n",
+            "mods={}\n",
+            "missing=[m for m in mods if u.find_spec(m) is None]\n",
+            "cuda=None;ver=None;gpu=None\n",
+            "if 'torch' not in missing:\n",
+            "    try:\n",
+            "        import torch\n",
+            "        cuda=bool(torch.cuda.is_available())\n",
+            "        ver=torch.version.cuda\n",
+            "        gpu=torch.cuda.get_device_name(0) if cuda else None\n",
+            "    except Exception:\n",
+            "        cuda=False\n",
+            "print(json.dumps({{'exe':sys.executable,'missing':missing,",
+            "'cuda':cuda,'torch_cuda':ver,'gpu':gpu}}))"
         ),
         REQUIRED_MODULES
     );
@@ -70,7 +84,7 @@ pub fn probe(python: &str, ws: &Path) -> Report {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
             Ok(None) => {
-                if started.elapsed() > Duration::from_secs(8) {
+                if started.elapsed() > Duration::from_secs(25) {
                     let _ = child.kill();
                     break None;
                 }
@@ -111,6 +125,12 @@ pub fn probe(python: &str, ws: &Path) -> Report {
         .and_then(|x| x.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
+    r.cuda = v.get("cuda").and_then(|x| x.as_bool());
+    r.torch_cuda = v
+        .get("torch_cuda")
+        .and_then(|x| x.as_str())
+        .map(str::to_string);
+    r.gpu = v.get("gpu").and_then(|x| x.as_str()).map(str::to_string);
     r.llama_ok = ["llama-server.exe", "llama-server"]
         .iter()
         .any(|n| ws.join("llama_bin").join(n).is_file());

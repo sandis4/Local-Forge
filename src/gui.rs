@@ -1079,13 +1079,17 @@ impl GuiApp {
 
     fn draw_setup_window(&mut self, ctx: &egui::Context) {
         let Some(r) = self.setup.report.clone() else { return };
-        let bad = !r.python_ok || !r.missing.is_empty() || !r.llama_ok;
+        let bad = !r.python_ok
+            || !r.missing.is_empty()
+            || !r.llama_ok
+            || (self.settings.device == "cuda" && r.cuda == Some(false));
         if !bad || self.setup.dismissed {
             return;
         }
         let mut open = true;
         let mut download = false;
         let mut install = false;
+        let mut cuda_help = false;
         let mut recheck = false;
         let mut go_settings = false;
         let mut dismiss = false;
@@ -1116,6 +1120,24 @@ impl GuiApp {
                         ))
                         .color(self.theme.pal.error),
                     );
+                }
+                if let Some(cuda) = r.cuda {
+                    ui.add_space(4.0);
+                    if cuda {
+                        ui.label(crate::tf!(
+                            "PyTorch CUDA: доступна {} · {}",
+                            "PyTorch CUDA: available {} · {}",
+                            r.torch_cuda.clone().unwrap_or_else(|| "?".into()),
+                            r.gpu.clone().unwrap_or_else(|| "GPU".into())
+                        ));
+                    } else {
+                        ui.label(
+                            egui::RichText::new(tr(
+                                "PyTorch без CUDA — GPU-режим недоступен. Нужна CUDA-сборка PyTorch и драйвер NVIDIA.",
+                            ))
+                            .color(warn_color()),
+                        );
+                    }
                 }
                 if !r.missing.is_empty() {
                     ui.add_space(4.0);
@@ -1156,6 +1178,18 @@ impl GuiApp {
                     {
                         install = true;
                     }
+                    if r.cuda == Some(false)
+                        && theme::button(
+                            ui,
+                            &self.theme,
+                            tr("Как включить GPU"),
+                            ButtonKind::Text,
+                            true,
+                        )
+                        .clicked()
+                    {
+                        cuda_help = true;
+                    }
                     if theme::button(
                         ui,
                         &self.theme,
@@ -1192,6 +1226,9 @@ impl GuiApp {
 
         if download {
             open_url("https://www.python.org/downloads/");
+        }
+        if cuda_help {
+            open_url("https://pytorch.org/get-started/locally/");
         }
         if install {
             run_setup(&self.base.ws);
@@ -1958,6 +1995,7 @@ impl GuiApp {
         });
 
         ui.add_space(10.0);
+        let mut recheck_env = false;
         self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Устройство")));
@@ -1983,11 +2021,46 @@ impl GuiApp {
                         dirty = true;
                     }
                 }
+                if theme::button(ui, &self.theme, tr("Проверить окружение"), ButtonKind::Text, true)
+                    .clicked()
+                {
+                    recheck_env = true;
+                }
             });
+            if let Some(cuda) = self.setup.report.as_ref().and_then(|r| r.cuda) {
+                if cuda {
+                    let ver = self
+                        .setup
+                        .report
+                        .as_ref()
+                        .and_then(|r| r.torch_cuda.clone())
+                        .unwrap_or_else(|| "?".into());
+                    let gpu = self
+                        .setup
+                        .report
+                        .as_ref()
+                        .and_then(|r| r.gpu.clone())
+                        .unwrap_or_else(|| "GPU".into());
+                    ui.label(self.theme.label(&crate::tf!(
+                        "CUDA доступна: {ver} · {gpu}",
+                        "CUDA available: {ver} · {gpu}"
+                    )));
+                } else {
+                    ui.label(
+                        egui::RichText::new(tr(
+                            "PyTorch CPU-only: GPU-режим не заработает без CUDA-сборки PyTorch.",
+                        ))
+                        .color(warn_color()),
+                    );
+                }
+            }
             ui.label(self.theme.label(tr(
                 "GPU требует CUDA-сборку PyTorch и драйвер NVIDIA; для GGUF — CUDA-сборку llama.cpp. В релизе llama.cpp CPU-сборка, поэтому GGUF останется на CPU.",
             )));
         });
+        if recheck_env {
+            self.start_setup_check(true);
+        }
 
         ui.add_space(10.0);
         self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
@@ -2577,7 +2650,17 @@ impl GuiApp {
         let p = self.theme.pal;
         self.theme.card(p.surface_container_lowest, 12.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(self.theme.label(tr("Журнал")));
+            ui.horizontal(|ui| {
+                ui.label(self.theme.label(tr("Журнал")));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if theme::button(ui, &self.theme, tr("Копировать"), ButtonKind::Text, true)
+                        .clicked()
+                    {
+                        let text = self.log.iter().cloned().collect::<Vec<_>>().join("\n");
+                        ui.output_mut(|o| o.copied_text = text);
+                    }
+                });
+            });
             ScrollArea::vertical()
                 .max_height(height)
                 .stick_to_bottom(true)
@@ -2586,7 +2669,15 @@ impl GuiApp {
                     ui.set_width(ui.available_width());
                     let skip = self.log.len().saturating_sub(200);
                     for line in self.log.iter().skip(skip) {
-                        ui.label(RichText::new(line).monospace().size(12.0).color(p.on_surface_variant));
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(line)
+                                    .monospace()
+                                    .size(12.0)
+                                    .color(p.on_surface_variant),
+                            )
+                            .selectable(true),
+                        );
                     }
                 });
         });
