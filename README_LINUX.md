@@ -7,7 +7,7 @@
 - Для сборки: Rust stable, `pkg-config`, `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libxi-dev`, `libgl1-mesa-dev`
 
 ## Быстрый старт (готовый архив)
-1. Распакуй `local-forge-0.2.0-beta.1-linux-x64.tar.gz`.
+1. Распакуй `local-forge-0.2.0-beta.2-linux-x64.tar.gz`.
 2. `./setup.sh` — создаст `.venv` и поставит CPU-зависимости.
 3. `./local-forge`
 4. Модели скачиваются во вкладке «Хаб»; в архив они не входят.

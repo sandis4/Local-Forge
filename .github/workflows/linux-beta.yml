@@ -43,7 +43,7 @@ jobs:
 
       - name: Stage release
         run: |
-          VERSION=0.2.0-beta.1
+          VERSION=0.2.0-beta.2
           ROOT=dist/stage/local-forge-${VERSION}-linux-x64
           mkdir -p "$ROOT"
           cp target/release/local-forge "$ROOT/local-forge"
@@ -66,3 +66,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/local-forge-*-linux-x64.tar.gz
+          name: Local Forge 0.2.0-beta.2
+          prerelease: true
