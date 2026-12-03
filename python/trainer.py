@@ -459,6 +459,9 @@ class CPUTrainer:
             self._setup_adapters()
 
         gc.collect()
+        mode = "mmap (веса на диске)" if getattr(self, "_mmap_mode", False) else (
+            "CPU+GPU split" if getattr(self, "_split_mode", False) else "RAM")
+        print(f"[Device] Итог: считаем на {self.device}; режим весов: {mode}.")
 
         # Страховка от 96-99% RAM: если после загрузки памяти почти нет — кричим сразу
         try:
@@ -566,6 +569,7 @@ class CPUTrainer:
                 bias="none"
             )
             self.model = get_peft_model(self.model, peft_config)
+            print("[LoRA] Создан новый адаптер (resume-папки не было).")
             self.model.print_trainable_parameters()
 
         # Gradient checkpointing + PEFT: без входных градиентов чекпоинтинг не сработает
@@ -683,6 +687,8 @@ class CPUTrainer:
     def _place_model(self, load_info=None):
         """Куда считать: quant-модель уже разложена по GPU (device_map);
         bf16-малютку тянем на CUDA целиком; mmap-гиганта оставляем на CPU."""
+        self._mmap_mode = bool((load_info or {}).get("mmap"))
+        self._split_mode = bool((load_info or {}).get("split"))
         if (load_info or {}).get("split"):
             self.device = str(self.model.device)
             print(f"[Split] CPU+GPU: основной device {self.device}, "
@@ -705,6 +711,7 @@ class CPUTrainer:
             self.model.to(self.device)
             print(f"[Device] Модель целиком на {self.device}.")
         except Exception as e:
+            self.device = "cpu"
             print(f"[Device] На CUDA не влезло ({str(e)[:120]}) — считаю на CPU.")
 
     def _maybe_apply_liger(self):
