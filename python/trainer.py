@@ -329,6 +329,14 @@ class CPUTrainer:
         bf16 не требует GradScaler (широкая экспонента — нет переполнений)."""
         want = getattr(self.config, "amp", True)
         pref = getattr(self.config, "amp_dtype", "auto")
+        if getattr(self, "_quant_mode", False):
+            # QLoRA: bitsandbytes сам считает в bf16, GradScaler/autocast не нужны.
+            self._amp_enabled = False
+            self._amp_dtype = torch.bfloat16
+            self._amp_device = "cuda"
+            self._scaler = None
+            print("[AMP] QLoRA 4-bit: AMP отключён (bnb считает в bf16).")
+            return
         cuda = self.device.startswith("cuda")
         self._amp_device = "cuda" if cuda else "cpu"
         self._scaler = None
@@ -459,8 +467,9 @@ class CPUTrainer:
             self._setup_adapters()
 
         gc.collect()
-        mode = "mmap (веса на диске)" if getattr(self, "_mmap_mode", False) else (
-            "CPU+GPU split" if getattr(self, "_split_mode", False) else "RAM")
+        mode = "QLoRA 4-bit (GPU)" if getattr(self, "_quant_mode", False) else (
+            "mmap (веса на диске)" if getattr(self, "_mmap_mode", False) else (
+                "CPU+GPU split" if getattr(self, "_split_mode", False) else "RAM"))
         print(f"[Device] Итог: считаем на {self.device}; режим весов: {mode}.")
 
         # Страховка от 96-99% RAM: если после загрузки памяти почти нет — кричим сразу
@@ -689,6 +698,7 @@ class CPUTrainer:
         bf16-малютку тянем на CUDA целиком; mmap-гиганта оставляем на CPU."""
         self._mmap_mode = bool((load_info or {}).get("mmap"))
         self._split_mode = bool((load_info or {}).get("split"))
+        self._quant_mode = bool((load_info or {}).get("quant"))
         if (load_info or {}).get("split"):
             self.device = str(self.model.device)
             print(f"[Split] CPU+GPU: основной device {self.device}, "

@@ -401,6 +401,26 @@ HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и
 
 ---
 
+## 10. GPU-обучение на 8 ГБ: QLoRA 4-bit
+
+Для Gemma 4 E2B (10.2 ГБ bf16) на RTX 5050 Laptop 8 ГБ проверен путь
+`--device cuda --quant4 auto`:
+
+- `bitsandbytes 0.50.2` (Windows wheel) + CUDA-сборка PyTorch 2.11/cu128;
+- загрузка NF4: ~16 с, **6.74 ГБ VRAM** (включая буферы), RAM процесса
+  ~1.6 ГБ;
+- AMP для QLoRA отключён (bnb считает в bf16), GradScaler не нужен;
+- 3 шага обучения прошли, loss печатается, LoRA-адаптер сохраняется.
+
+Это и есть практический GPU-аналог «mmap» для нехватки VRAM: веса лежат
+в 4-bit в VRAM, а не целиком в bf16. `--cpuandgpu` для такой модели хуже —
+он грузит все веса через `from_pretrained` и раскладывает слои.
+
+Ограничения: 8 ГБ впритык; при OOM уменьши `--max_length` (например 512),
+`--batch_size 1`, включи gradient checkpointing (по умолчанию включён).
+
+---
+
 ## Проверка
 
 - `cargo test --all-targets` — 18 passed (на момент записи).
