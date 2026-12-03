@@ -703,9 +703,21 @@ impl Chat {
                 self.load_started = None;
             } else if let Some(t) = self.load_started {
                 if t.elapsed() > std::time::Duration::from_secs(180) {
-                    self.error = Some(tr(
-                        "Движок не отвечает 3 минуты. Проверь журнал: возможно, Python без torch/transformers или модель не грузится.",
-                    ).into());
+                    let tail = self
+                        .log
+                        .iter()
+                        .rev()
+                        .take(8)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    self.error = Some(crate::tf!(
+                        "Движок не отвечает 3 минуты. Журнал:\n{tail}\nПолный лог: %TEMP%\\local_forge_chat.log",
+                        "The engine has not responded for 3 minutes. Log:\n{tail}\nFull log: %TEMP%\\local_forge_chat.log"
+                    ));
                     self.status = Status::Failed;
                     self.load_started = None;
                 }

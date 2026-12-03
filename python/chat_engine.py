@@ -55,6 +55,63 @@ try:
 except Exception:
     pass
 
+# Диагностика: пишем stderr движка в файл, иначе при зависании не видно причин.
+_CHAT_LOG = os.path.join(os.environ.get("TEMP", "."), "local_forge_chat.log")
+try:
+    _logf = open(_CHAT_LOG, "a", encoding="utf-8", buffering=1)
+except Exception:
+    _logf = None
+
+
+def _log(msg):
+    if _logf is None:
+        return
+    try:
+        _logf.write(time.strftime("%H:%M:%S ") + str(msg) + "\n")
+        _logf.flush()
+    except Exception:
+        pass
+
+
+class _Tee:
+    def __init__(self, real):
+        self.real = real
+
+    def write(self, s):
+        try:
+            self.real.write(s)
+            self.real.flush()
+        except Exception:
+            pass
+        if _logf is not None:
+            try:
+                _logf.write(s)
+                _logf.flush()
+            except Exception:
+                pass
+        return len(s)
+
+    def flush(self):
+        try:
+            self.real.flush()
+        except Exception:
+            pass
+        if _logf is not None:
+            try:
+                _logf.flush()
+            except Exception:
+                pass
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+
+try:
+    sys.stderr = _Tee(sys.stderr)
+except Exception:
+    pass
+_log("=== chat_engine start pid=%d ===" % os.getpid())
+
 CTX_DEFAULT = 2048
 SYSTEM_PROMPT = "You are Local Forge, a helpful AI assistant. Answer in the user language."
 API_KEY = "1"
@@ -1372,9 +1429,13 @@ class TransformersBackend:
         self._trim = None
 
     def start(self):
+        emit({"ev": "loading", "message": "Инициализация Python (torch/transformers)…"})
+        _log("TransformersBackend.start: import torch/transformers")
         import torch
         from transformers import AutoTokenizer
         from model_loader import load_model_auto, trim_expert_pages
+
+        _log("torch %s cuda=%s" % (torch.__version__, torch.cuda.is_available()))
 
         want_gpu = self.device in ("cuda", "gpu")
         if want_gpu and not torch.cuda.is_available():
@@ -1612,6 +1673,8 @@ def main():
             ctx = int(req.get("ctx") or CTX_DEFAULT)
             moe_lazy = bool(req.get("moe_lazy"))
             device = str(req.get("device") or "auto")
+            _log("LOAD model=%r adapter=%r threads=%r ctx=%r moe=%r device=%r"
+                 % (model, adapter, threads, ctx, moe_lazy, device))
             try:
                 kv_type = req.get("kv_type") or "f16"
                 with backend_lock:
