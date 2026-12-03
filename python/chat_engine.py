@@ -1016,6 +1016,17 @@ class GgufBackend:
         except Exception:
             return False
 
+    def _http_evict_experts(self):
+        """Новый llama-server: выгрузить только expert-тензоры, не трогая KV."""
+        try:
+            req = urllib.request.Request(
+                "http://127.0.0.1:%d/evict-experts" % self.port,
+                data=b"", method="POST")
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status == 200
+        except Exception:
+            return False
+
     def _trim_pages(self):
         """Экспериментальный GGUF-MoE: выкинуть страницы модели из памяти.
 
@@ -1030,6 +1041,8 @@ class GgufBackend:
         if now - getattr(self, "_last_trim", 0.0) < 60.0:
             return
         self._last_trim = now
+        if self._http_evict_experts():
+            return
         try:
             if os.name == "nt":
                 import ctypes

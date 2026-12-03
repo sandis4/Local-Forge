@@ -329,6 +329,11 @@ HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и
   `auto` сбрасывает страницы только при RAM ≥90% или свободно <1.5 ГБ,
   не чаще раза в минуту; `never` — никогда. Так SSD не перечитывает
   экспертов после каждого ответа и меньше греется.
+- Новый `llama-server` (PR #32767 + патч) получил `POST /evict-experts`:
+  выгружает только host-тензоры `*_exps` через `OfferVirtualMemory`
+  (Windows) или `madvise(MADV_DONTNEED)` (Linux/macOS). KV-кэш, attention
+  и эмбеддинги остаются в памяти. Патч и инструкция — в
+  `Learning on CPU/tools/llama-gigachat4/`.
 - GigaChat 4 всегда грузится с `--no-warmup`, чтобы старт не читал
   веса всех экспертов с диска.
 - Размер кэша экспертов: `LOCAL_FORGE_MOE_CACHE_MB` (default ~25% RAM).
