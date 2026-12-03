@@ -995,8 +995,26 @@ class GgufBackend:
         self.log = os.path.join(os.environ.get("TEMP", "."), "local_forge_llama.log")
 
     def _trim_enabled(self):
-        """GigaChat 4 и MoE-режим: после ответа не держим экспертов в RAM."""
-        return self.moe_lazy or "gigachat" in os.path.basename(self.model).lower()
+        """GigaChat 4 и MoE-режим: когда сбрасывать страницы модели.
+
+        Частый сброс (особенно Windows EmptyWorkingSet) заставляет SSD
+        перечитывать веса после каждого ответа и греет его. По умолчанию
+        (auto) сбрасываем только при реальной нехватке RAM, не чаще раза
+        в минуту. LOCAL_FORGE_MOE_TRIM=always|never|auto.
+        """
+        if not (self.moe_lazy or "gigachat" in os.path.basename(self.model).lower()):
+            return False
+        mode = os.environ.get("LOCAL_FORGE_MOE_TRIM", "auto").lower()
+        if mode == "never":
+            return False
+        if mode == "always":
+            return True
+        try:
+            import psutil
+            mem = psutil.virtual_memory()
+            return mem.percent >= 90 or mem.available < 1.5 * 1024 ** 3
+        except Exception:
+            return False
 
     def _trim_pages(self):
         """Экспериментальный GGUF-MoE: выкинуть страницы модели из памяти.
@@ -1008,6 +1026,10 @@ class GgufBackend:
         """
         if self.proc is None or self.proc.poll() is not None:
             return
+        now = time.time()
+        if now - getattr(self, "_last_trim", 0.0) < 60.0:
+            return
+        self._last_trim = now
         try:
             if os.name == "nt":
                 import ctypes
@@ -1176,7 +1198,8 @@ class GgufBackend:
             cmd.append("-fa")
         if low_mem:
             cmd += ["-b", "512", "-ub", "128"]
-        if self.moe_lazy and supports_flag(exe, "--no-warmup"):
+        if (self.moe_lazy or "gigachat" in os.path.basename(self.model).lower()) \
+                and supports_flag(exe, "--no-warmup"):
             # Прогрев трогает веса всех экспертов; без него первый ответ
             # читает с SSD только реально выбранных.
             cmd.append("--no-warmup")

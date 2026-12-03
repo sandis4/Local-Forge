@@ -218,6 +218,16 @@ def trim_expert_pages(model):
     """
     if not getattr(model, "_moe_lazy", False):
         return
+    mode = os.environ.get("LOCAL_FORGE_MOE_TRIM", "auto").lower()
+    if mode == "never":
+        return
+    if mode == "auto":
+        try:
+            mem = psutil.virtual_memory()
+            if mem.percent < 90 and mem.available >= 1.5 * 1024 ** 3:
+                return
+        except Exception:
+            return
     import ctypes
     import sys
     try:

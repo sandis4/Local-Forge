@@ -324,6 +324,15 @@ HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и
 - Если сборка llama.cpp не знает `gigachat4`, движок пишет понятную
   подсказку про PR #32767 вместо сухого `unknown model architecture`.
 
+### VRAM/SSD-политика
+- `LOCAL_FORGE_MOE_TRIM=auto|always|never` (default `auto`).
+  `auto` сбрасывает страницы только при RAM ≥90% или свободно <1.5 ГБ,
+  не чаще раза в минуту; `never` — никогда. Так SSD не перечитывает
+  экспертов после каждого ответа и меньше греется.
+- GigaChat 4 всегда грузится с `--no-warmup`, чтобы старт не читал
+  веса всех экспертов с диска.
+- Размер кэша экспертов: `LOCAL_FORGE_MOE_CACHE_MB` (default ~25% RAM).
+
 ### Ограничения
 - Поддержка в llama.cpp пока **draft PR**, не в stable/master. Официальные
   сборки (и Linux CI, который скачивает официальный ubuntu-x64) GigaChat 4
