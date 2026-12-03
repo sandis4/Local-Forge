@@ -79,6 +79,7 @@ struct Form {
     lisa_interval: String,
     quant4: String,
     moe_lazy: bool,
+    cpuandgpu: bool,
     attn: String,
     liger: bool,
     compile: bool,
@@ -144,6 +145,7 @@ impl Form {
             lisa_interval: l.lisa_interval.map(|v| v.to_string()).unwrap_or_default(),
             quant4: l.quant4.clone(),
             moe_lazy: l.moe_lazy,
+            cpuandgpu: l.cpuandgpu,
             attn: l.attn.clone(),
             liger: l.liger,
             compile: l.compile,
@@ -255,6 +257,7 @@ impl Form {
         l.lisa_interval = opt_num(&self.lisa_interval);
         l.quant4 = s.quant4;
         l.moe_lazy = s.moe_lazy;
+        l.cpuandgpu = self.cpuandgpu;
         l.attn = s.attn;
         l.liger = s.liger;
         l.compile = s.compile;
@@ -328,7 +331,7 @@ pub struct GuiApp {
 const BOOL_FLAGS: &[&str] = &[
     "amp", "no_amp", "no_grad_checkpointing", "gradient_checkpointing",
     "liger", "compile", "packing", "group_by_length", "cache", "no_cache",
-    "auto", "no_auto", "no_state_save", "no_resume_state", "kd", "moe_lazy",
+    "auto", "no_auto", "no_state_save", "no_resume_state", "kd", "moe_lazy", "cpuandgpu",
 ];
 
 /// Разбивает строку команды на флаги с учётом кавычек и `--flag=value`.
@@ -420,6 +423,7 @@ fn apply_flags(form: &mut Form, text: &str) -> (usize, usize, Vec<String>) {
             "group_by_length" => Some((&mut form.group_by_length, true)),
             "kd" => Some((&mut form.kd, true)),
             "moe_lazy" => Some((&mut form.moe_lazy, true)),
+            "cpuandgpu" => Some((&mut form.cpuandgpu, true)),
             "cache" => Some((&mut form.cache, true)),
             "no_cache" => Some((&mut form.cache, false)),
             _ => None,
@@ -2433,6 +2437,10 @@ impl GuiApp {
             ui.checkbox(&mut self.form.moe_lazy, tr("MoE: потоковые эксперты с SSD (эксперимент, только LoRA)"));
             if self.form.moe_lazy {
                 ui.label(self.theme.label(tr("Эксперты читаются с SSD на каждом шаге: очень медленно и сильно грузит диск. Работает только с LoRA.")));
+            }
+            ui.checkbox(&mut self.form.cpuandgpu, tr("CPU+GPU: часть слоёв на GPU, часть на CPU (эксперимент)"));
+            if self.form.cpuandgpu {
+                ui.label(self.theme.label(tr("Нужна CUDA-сборка PyTorch. Медленнее чистой GPU, но быстрее CPU, если модель не влезает в VRAM. Только LoRA, без compile и MoE-стриминга.")));
             }
             ui.checkbox(&mut self.form.amp, tr("AMP — смешанная точность"));
             ui.checkbox(&mut self.form.grad_checkpointing, tr("Gradient checkpointing (меньше RAM, медленнее)"));

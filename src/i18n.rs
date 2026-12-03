@@ -46,6 +46,8 @@ fn en(text: &'static str) -> &'static str {
         "MoE: грузить только используемые эксперты (эксперимент)" => "MoE: load only the experts in use (experimental)",
         "MoE: потоковые эксперты с SSD (эксперимент, только LoRA)" => "MoE: stream experts from SSD (experimental, LoRA only)",
         "Эксперты читаются с SSD на каждом шаге: очень медленно и сильно грузит диск. Работает только с LoRA." => "Experts are read from SSD on every step: very slow and heavy on the disk. LoRA only.",
+        "CPU+GPU: часть слоёв на GPU, часть на CPU (эксперимент)" => "CPU+GPU: some layers on GPU, some on CPU (experimental)",
+        "Нужна CUDA-сборка PyTorch. Медленнее чистой GPU, но быстрее CPU, если модель не влезает в VRAM. Только LoRA, без compile и MoE-стриминга." => "Requires a CUDA build of PyTorch. Slower than pure GPU, but faster than CPU when the model does not fit in VRAM. LoRA only; no compile or MoE streaming.",
         "Экспериментально: transformers — эксперты читаются с SSD по требованию; GGUF — mmap без прогрева и сброс страниц после ответа. Сильно нагружает диск и CPU." => "Experimental: transformers reads routed experts from SSD on demand; GGUF uses mmap without warmup and drops pages after each reply. Heavy disk and CPU load.",
         "LISA: интервал" => "LISA: interval",
         "LISA: слоёв (0 = все)" => "LISA: layers (0 = all)",

@@ -121,6 +121,9 @@ class TrainingConfig:
     # Устройство: auto | cpu | cuda. auto — CUDA, если доступна, иначе CPU.
     device: str = "auto"
 
+    # Эксперимент: часть слоёв на GPU, часть на CPU (accelerate device_map).
+    cpuandgpu: bool = False
+
     # Смешанная точность: форвард в половинной точности, шаги — в полной
     amp: bool = True               # AMP вкл (ускорение + меньше памяти под активации)
     amp_dtype: str = "auto"        # auto | bf16 | fp16 (auto: fp16 на CUDA, bf16 на CPU)

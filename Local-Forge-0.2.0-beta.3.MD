@@ -342,6 +342,49 @@ HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и
 
 ---
 
+## 8. Эксперимент CPU+GPU при обучении (`--cpuandgpu`)
+
+### Что это
+Флаг `--cpuandgpu` (и чекбокс «CPU+GPU: часть слоёв на GPU, часть на CPU»
+в блоке «Точность, память и железо») раскладывает модель через
+`accelerate.device_map`: часть слоёв остаётся на CPU, часть едет в GPU.
+Батч идёт по слоям последовательно; это **не** два одновременных форварда,
+а конвейер с передачей активаций между устройствами.
+
+### Как выбирается раскладка
+- GPU-бюджет: ~85% свободной VRAM на момент загрузки;
+- CPU-бюджет: ~80% доступной RAM;
+- `device_map="auto"` + `max_memory`, `USE_HUB_KERNELS=NO`
+  (на Windows нет triton, а hub-ядра liger не нужны для device_map).
+
+### Ограничения
+- Только LoRA. При `tune_mode != "lora"`, `torch.compile`, включённом
+  MoE-стриминге или `device=cpu` режим автоматически выключается.
+- Нужна CUDA-сборка PyTorch. 4-bit/quant4 с split не используется.
+- Медленнее чистой GPU, быстрее CPU — полезен, когда модель не влезает
+  в VRAM.
+- Resume/checkpoint с mixed-device весами — экспериментально.
+
+### Замер (случайная Qwen3 1.64B, LoRA, 1 шаг, bf16)
+| Режим | Время шага |
+|---|---|
+| CPU-only | 1.56–1.78 с |
+| GPU-only | 0.12–0.19 с |
+| Ручной split 50/50 | 0.99 с |
+| accelerate split, GPU-бюджет 2 ГиБ | 0.50 с |
+
+Вывод: split даёт ~1.5–3x к CPU, но в 3–8 раз медленнее чистой GPU.
+Поэтому флаг имеет смысл только при нехватке VRAM.
+
+### Файлы
+- `python/config.py` — `cpuandgpu`.
+- `python/main.py` — `--cpuandgpu`.
+- `python/model_loader.py` — ветка `device_map` + `max_memory`.
+- `python/trainer.py` — проверки совместимости, `_place_model` для split.
+- `src/main.rs`, `src/gui.rs` — флаг и чекбокс.
+
+---
+
 ## Проверка
 
 - `cargo test --all-targets` — 18 passed (на момент записи).

@@ -145,6 +145,9 @@ struct RunArgs {
     /// Эксперимент: читать веса MoE-экспертов с SSD во время LoRA-обучения
     #[arg(long)]
     moe_lazy: bool,
+    /// Эксперимент: часть слоёв на GPU, часть на CPU (accelerate device_map)
+    #[arg(long)]
+    cpuandgpu: bool,
     /// auto | cpu | cuda
     #[arg(long, default_value = "auto", value_parser = ["auto", "cpu", "cuda"])]
     device: String,
@@ -276,6 +279,7 @@ pub struct Launch {
     pub lisa_interval: Option<u32>,
     pub quant4: String,
     pub moe_lazy: bool,
+    pub cpuandgpu: bool,
     pub device: String,
     pub attn: String,
     pub liger: bool,
@@ -376,6 +380,9 @@ impl Launch {
         args.push(self.quant4.clone());
         if self.moe_lazy {
             args.push("--moe_lazy".into());
+        }
+        if self.cpuandgpu {
+            args.push("--cpuandgpu".into());
         }
         args.push("--device".into());
         args.push(self.device.clone());
@@ -770,6 +777,7 @@ fn build_launch(a: &RunArgs) -> Result<Launch, String> {
         lisa_interval: a.lisa_interval.map(|v| v as u32),
         quant4: a.quant4.clone(),
         moe_lazy: a.moe_lazy,
+        cpuandgpu: a.cpuandgpu,
         device: a.device.clone(),
         attn: a.attn.clone(),
         liger: a.liger,
