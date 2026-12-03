@@ -927,11 +927,16 @@ class GgufBackend:
         self.moe_lazy = bool(moe_lazy)
         self.device = str(device or "auto").lower()
         self.gpu_offload = False
+        self.moe_cpu = False
         self.proc = None
         self.port = None
         self.native_reasoning = False
         self.tag_reasoning = False
         self.log = os.path.join(os.environ.get("TEMP", "."), "local_forge_llama.log")
+
+    def _trim_enabled(self):
+        """GigaChat 4 и MoE-режим: после ответа не держим экспертов в RAM."""
+        return self.moe_lazy or "gigachat" in os.path.basename(self.model).lower()
 
     def _trim_pages(self):
         """Экспериментальный GGUF-MoE: выкинуть страницы модели из памяти.
@@ -1046,6 +1051,9 @@ class GgufBackend:
             else:
                 emit({"ev": "loading", "message":
                       "llama_bin без CUDA — GGUF останется на CPU (нужна CUDA-сборка llama.cpp)"})
+        if self.moe_lazy or "gigachat" in os.path.basename(self.model).lower():
+            emit({"ev": "loading", "message":
+                  "MoE: эксперты остаются в RAM/SSD (--cpu-moe), в VRAM только attention/плотные слои"})
         try:
             size = os.path.getsize(self.model)
         except OSError:
@@ -1125,6 +1133,16 @@ class GgufBackend:
                 cmd += ["--reasoning-format", "deepseek"]
             if supports_flag(exe, "--parallel", "-np"):
                 cmd += ["-np", "1"]
+        if self.moe_lazy or "gigachat" in os.path.basename(self.model).lower():
+            # Edge0-подход на стороне llama.cpp: эксперты не держим в VRAM.
+            # --cpu-moe оставляет все MoE-веса в RAM/на диске, на GPU едут
+            # только attention и плотные слои. Без этого 37B не влезет в 8 ГБ.
+            if supports_flag(exe, "--cpu-moe", "-cmoe"):
+                cmd += ["--cpu-moe"]
+                self.moe_cpu = True
+            elif supports_flag(exe, "--n-cpu-moe", "-ncmoe"):
+                cmd += ["--n-cpu-moe", "999"]
+                self.moe_cpu = True
         if self.kv_type and self.kv_type != "f16":
             # Сжатый KV-кэш экономит RAM на длинном контексте (как в Unsloth).
             cmd += ["-ctk", self.kv_type, "-ctv", self.kv_type]
@@ -1149,6 +1167,8 @@ class GgufBackend:
                 with urllib.request.urlopen(url, timeout=2) as r:
                     if r.status == 200:
                         note = " · MoE mmap" if self.moe_lazy else ""
+                        if self.moe_cpu:
+                            note += " · MoE CPU"
                         if self.gpu_offload:
                             note += " · GPU"
                         return "llama.cpp, контекст %d, потоков %d%s" % (self.ctx, self.threads, note)
@@ -1225,7 +1245,7 @@ class GgufBackend:
             if parser is not None:
                 parser.finish()
             elapsed = max(1e-6, time.time() - started)
-            if self.moe_lazy:
+            if self._trim_enabled():
                 self._trim_pages()
         return (usage_tokens or tokens), elapsed
 
@@ -1263,7 +1283,7 @@ class GgufBackend:
         thread.start()
         while thread.is_alive():
             if should_stop and should_stop():
-                if self.moe_lazy:
+                if self._trim_enabled():
                     self._trim_pages()
                 return None
             if on_event:
@@ -1271,7 +1291,7 @@ class GgufBackend:
             thread.join(5)
         if "err" in result:
             raise RuntimeError(result["err"])
-        if self.moe_lazy:
+        if self._trim_enabled():
             self._trim_pages()
         return result.get("v")
 
