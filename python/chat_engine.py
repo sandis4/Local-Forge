@@ -1399,8 +1399,19 @@ class TransformersBackend:
         if use_lazy and has_adapter:
             emit({"ev": "loading", "message": "MoE-поток несовместим с LoRA — гружу обычным путём"})
             use_lazy = False
-        model, info = load_model_auto(self.model_path, gradient_checkpointing=False,
-                                      moe_lazy=use_lazy)
+        emit({"ev": "loading", "message":
+              "Адаптер: %s · устройство: %s" %
+              ((self.adapter or "нет"), ("GPU" if want_gpu else "CPU"))})
+        try:
+            model, info = load_model_auto(self.model_path, gradient_checkpointing=False,
+                                          moe_lazy=use_lazy,
+                                          quant4=("auto" if want_gpu else "off"))
+        except RuntimeError as e:
+            if want_gpu and "out of memory" in str(e).lower():
+                raise RuntimeError(
+                    "Не хватило VRAM для модели/адаптера. Выбери CPU в настройках "
+                    "или уменьши контекст (Параметры → Контекст).") from e
+            raise
         model.eval()
         if has_adapter:
             from peft import PeftModel

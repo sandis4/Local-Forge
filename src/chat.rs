@@ -1295,6 +1295,7 @@ impl Chat {
                     } else {
                         self.adapter.clone()
                     };
+                    let adapter_before = self.adapter.clone();
                     egui::ComboBox::from_id_salt("adapter")
                         .selected_text(current)
                         .show_ui(ui, |ui| {
@@ -1307,6 +1308,10 @@ impl Chat {
                                 ui.selectable_value(&mut self.adapter, o.clone(), label);
                             }
                         });
+                    if self.adapter != adapter_before && !busy {
+                        // Смена адаптера = другая модель для инференса.
+                        self.unload();
+                    }
                 });
                 if self.agent {
                     ui.add_space(6.0);
