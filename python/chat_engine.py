@@ -1016,7 +1016,11 @@ class GgufBackend:
             hints.append("Не хватило RAM на KV-кэш или буферы. Веса грузятся через mmap; "
                          "закрой приложения, уменьши контекст или возьми меньший квант.")
         if "unknown model architecture" in low or "unsupported model architecture" in low:
-            hints.append("Сборка llama.cpp не знает эту архитектуру — обнови llama-bin.")
+            if "gigachat4" in low:
+                hints.append("GigaChat 4: эта сборка llama.cpp не знает архитектуру. "
+                             "Нужна сборка из PR #32767 (или новый llama.cpp, когда PR вольют).")
+            else:
+                hints.append("Сборка llama.cpp не знает эту архитектуру — обнови llama-bin.")
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()][-3:]
         tail = "\n".join(ln[-220:] for ln in lines)
         msg = "llama-server завершился (код %s)." % (
@@ -1112,6 +1116,15 @@ class GgufBackend:
             # GGUF-путь: все слои на GPU, если llama_bin собран с CUDA.
             cmd += ["-ngl", "99"]
             self.gpu_offload = True
+        if "gigachat" in os.path.basename(self.model).lower():
+            # GigaChat 4: полноценный Jinja-шаблон, reasoning в deepseek-формате
+            # и один слот (гибридные GDN-слои медленнее при нескольких слотах).
+            if supports_flag(exe, "--jinja"):
+                cmd.append("--jinja")
+            if supports_flag(exe, "--reasoning-format"):
+                cmd += ["--reasoning-format", "deepseek"]
+            if supports_flag(exe, "--parallel", "-np"):
+                cmd += ["-np", "1"]
         if self.kv_type and self.kv_type != "f16":
             # Сжатый KV-кэш экономит RAM на длинном контексте (как в Unsloth).
             cmd += ["-ctk", self.kv_type, "-ctv", self.kv_type]

@@ -345,8 +345,8 @@ LISA, AMP и CPU-обучения; в логе появляется `KD: ...`.
 
 ## Публичная бета 0.2.0
 
-- Версия: **0.2.0-beta.2**, интерфейс RU/EN.
-- Готовый Windows-архив: Release → `local-forge-0.2.0-beta.2-win64.zip`.
+- Версия: **0.2.0-beta.3**, интерфейс RU/EN.
+- Готовый Windows-архив: Release → `local-forge-0.2.0-beta.3-win64.zip`.
 - Исходники: этот репозиторий.
 
 ### Сборка из исходников
@@ -372,3 +372,4 @@ Heretic (опционально): установи [uv](https://docs.astral.sh/u
 ## Linux
 
 Linux-бета: см. [README_LINUX.md](README_LINUX.md). Сборка через GitHub Actions (`Linux beta`) или локально `cargo build --release` + `./setup.sh`.
+

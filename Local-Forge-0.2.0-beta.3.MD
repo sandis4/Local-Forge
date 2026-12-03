@@ -1,4 +1,4 @@
-# Local Forge 0.2.0-beta.2 — журнал добавлений
+# Local Forge 0.2.0-beta.3 — журнал добавлений
 
 Здесь фиксируем всё, что добавляется в проект после публичной беты 0.2.0-beta.1.
 Формат: что добавлено, зачем, как включить и чем это ограничено.
@@ -288,6 +288,50 @@ CLI: `--device auto|cpu|cuda`; конфиг: `config.device`.
 - `src/main.rs` — `Launch.device`, `--device`.
 - `python/config.py`, `python/main.py`, `python/trainer.py` — выбор устройства.
 - `python/chat_engine.py` — GPU в transformers и `-ngl` в GGUF.
+
+---
+
+## 7. Поддержка GigaChat 4
+
+### Что это за архитектура
+GigaChat 4 — гибридный MoE от Sber: 37B-A4B и 708B-A41B, 32/64 слоя,
+чередование Gated DeltaNet (GDN) и MLA с DeepSeek Sparse Attention (DSA),
+192/256 экспертов, 8 активных + 1 shared, контекст до 1M.
+HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и FP8.
+
+### Что добавлено
+- **HF/transformers:** `model_loader` теперь передаёт
+  `trust_remote_code=True` в `AutoConfig`/`AutoModelForCausalLM`
+  (`from_pretrained` и `from_config`). Это нужно для кастомного
+  `modeling_gigachat4.py`; без флага загрузка падала на неизвестной
+  архитектуре.
+- **GGUF:** собрана Windows CPU-сборка `llama-server` из draft PR
+  llama.cpp **#32767** (commit b7d68b6, ветка `pr-32767`). В бинаре есть
+  архитектура `gigachat4`; старый `llama_bin` сохранён как
+  `llama_bin-cpu-old`, новый — в `llama_bin/llama-server.exe`.
+- Для файлов с `gigachat` в имени автоматически добавляются:
+  `--jinja`, `--reasoning-format deepseek`, `-np 1`
+  (гибридные GDN-слои быстрее с одним слотом).
+- Если сборка llama.cpp не знает `gigachat4`, движок пишет понятную
+  подсказку про PR #32767 вместо сухого `unknown model architecture`.
+
+### Ограничения
+- Поддержка в llama.cpp пока **draft PR**, не в stable/master. Официальные
+  сборки (и Linux CI, который скачивает официальный ubuntu-x64) GigaChat 4
+  **не загрузят** — нужна сборка из PR.
+- 37B FP8 ~40 ГБ, 708B — сотни ГБ; на 16 ГБ RAM / 8 ГБ VRAM не запустить.
+  Практический путь — GGUF Q4 37B (~23 ГБ) на машине с большим RAM/GPU.
+- Сборка llama.cpp сделана MinGW (GNU 16.2.0) с `_WIN32_WINNT=0x0A00`;
+  CUDA в неё не включена, только CPU.
+- MTP/DFlash2 speculative decoding не включались; только обычный инференс.
+
+### Проверка
+- `llama-server --version` → `1.0.0-dev (build 1501, commit b7d68b6e)`.
+- В бинаре найдена строка `gigachat4`.
+- Новая сборка проверена на существующем dense GGUF
+  (`Forge-1-E2B-Q4_K_M`): health 200, генерация работает.
+- Сама GigaChat 4 не скачивалась (23 ГБ для 37B Q4 и требования к RAM);
+  загрузка архитектуры не проверялась вживую.
 
 ---
 
