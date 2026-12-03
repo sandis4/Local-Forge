@@ -166,6 +166,7 @@ fn en(text: &'static str) -> &'static str {
         "PyTorch CPU-only: GPU-режим не заработает без CUDA-сборки PyTorch." => "PyTorch is CPU-only: GPU mode will not work without a CUDA build of PyTorch.",
         "Как включить GPU" => "How to enable GPU",
         "Проверить окружение" => "Check environment",
+        "Движок не отвечает 3 минуты. Проверь журнал: возможно, Python без torch/transformers или модель не грузится." => "The engine has not responded for 3 minutes. Check the log: Python may lack torch/transformers, or the model is not loading.",
         "Установить зависимости" => "Install dependencies",
         "Проверить снова" => "Check again",
         "Открыть настройки" => "Open settings",

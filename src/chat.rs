@@ -4,6 +4,7 @@
 use crate::i18n::tr;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
+use std::time::Instant;
 
 use eframe::egui::{self, RichText, Rounding, ScrollArea};
 use serde::Deserialize;
@@ -144,6 +145,8 @@ pub struct Chat {
     scan_rx: Option<std::sync::mpsc::Receiver<(Vec<ModelEntry>, Vec<String>)>>,
     params_rx: Option<std::sync::mpsc::Receiver<Vec<(String, Option<u64>)>>>,
     engine: Option<Runner>,
+    /// Когда началась загрузка — для watchdog, если движок молчит.
+    load_started: Option<Instant>,
 }
 
 fn split_shard(name: &str) -> Option<(String, u32, u32)> {
@@ -405,6 +408,7 @@ impl Chat {
             scan_rx: None,
             params_rx: None,
             engine: None,
+            load_started: None,
         };
         chat.rescan(ws);
         chat
@@ -511,6 +515,10 @@ impl Chat {
 
     pub fn load(&mut self, python: &str, engine_dir: &Path, ws: &Path) {
         self.error = None;
+        self.log.push_back(format!(
+            "[Chat] python: {python} | engine: {}",
+            engine_dir.display()
+        ));
         if let Err(e) = self.ensure_engine(python, engine_dir, ws) {
             self.error = Some(e);
             self.status = Status::Failed;
@@ -519,6 +527,7 @@ impl Chat {
         self.messages.clear();
         self.tok_s = None;
         self.status = Status::Loading;
+        self.load_started = Some(Instant::now());
         self.loading_msg = tr("Запускаю движок…").into();
         let threads: u64 = self.threads.trim().parse().unwrap_or(8);
         let ctx: u64 = self.ctx.trim().parse().unwrap_or(2048);
@@ -657,6 +666,7 @@ impl Chat {
         self.backend.clear();
         self.info.clear();
         self.loading_msg.clear();
+        self.load_started = None;
         self.tok_s = None;
         self.api_running = false;
         self.api_url.clear();
@@ -670,6 +680,36 @@ impl Chat {
         };
         for line in lines {
             self.handle_event(&line);
+        }
+        if self.status == Status::Loading {
+            let exit = self.engine.as_mut().and_then(|r| r.poll_exit());
+            if let Some(code) = exit {
+                let tail = self
+                    .log
+                    .iter()
+                    .rev()
+                    .take(6)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                self.error = Some(crate::tf!(
+                    "Движок чата завершился (код {code}) без события ready. Журнал:\n{tail}",
+                    "Chat engine exited (code {code}) without a ready event. Log:\n{tail}"
+                ));
+                self.status = Status::Failed;
+                self.load_started = None;
+            } else if let Some(t) = self.load_started {
+                if t.elapsed() > std::time::Duration::from_secs(180) {
+                    self.error = Some(tr(
+                        "Движок не отвечает 3 минуты. Проверь журнал: возможно, Python без torch/transformers или модель не грузится.",
+                    ).into());
+                    self.status = Status::Failed;
+                    self.load_started = None;
+                }
+            }
         }
     }
 
@@ -737,6 +777,7 @@ impl Chat {
             }
             ChatEvent::Ready { backend, info } => {
                 self.status = Status::Ready;
+                self.load_started = None;
                 self.backend = backend;
                 self.info = info;
                 self.loading_msg.clear();
@@ -777,6 +818,7 @@ impl Chat {
                 } else {
                     self.status = Status::Failed;
                 }
+                self.load_started = None;
             }
         }
     }
