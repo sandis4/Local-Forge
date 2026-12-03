@@ -45,6 +45,9 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# transformers 5.x: не тянуть hub-ядра (liger/triton) на Windows.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
 # Протокол — UTF-8 JSON: иначе на Windows с cp1252 кириллица ломает вывод.
 try:
     sys.stdout.reconfigure(encoding="utf-8")

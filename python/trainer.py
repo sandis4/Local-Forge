@@ -13,6 +13,11 @@ import gzip
 import json
 import random
 import re
+
+# transformers 5.x: не тянуть hub-ядра (liger/triton) — на Windows их нет,
+# а warning'и забивают stdout и мешают GUI.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
 import torch
 from torch.utils.data import DataLoader
 from transformers import (
@@ -130,6 +135,7 @@ class CPUTrainer:
             step_delay=config.step_delay_sec
         )
         self.stop_requested = False
+        self._listener_started = False
         self._tune_mode = getattr(config, "tune_mode", "lora")
         want_device = str(getattr(config, "device", "auto") or "auto").lower()
         if want_device in ("gpu", "cuda"):
@@ -833,6 +839,9 @@ class CPUTrainer:
         return lr_scheduler, warmup_steps
 
     def _start_listener(self):
+        if self._listener_started:
+            return None
+        self._listener_started = True
         listener_thread = threading.Thread(target=self._interactive_command_listener, daemon=True)
         listener_thread.start()
         return listener_thread
@@ -1255,7 +1264,13 @@ class CPUTrainer:
         return iterator
 
     def train(self):
+        # Слушатель команд — до загрузки модели: иначе stop/pause во время
+        # долгой загрузки игнорируются, а stdin копится.
+        self._start_listener()
         self.load_model_and_tokenizer()
+        if self.stop_requested:
+            print("[Стоп] Остановка запрошена во время загрузки — выходим без обучения.")
+            return
 
         # ORPO: SFT + предпочтения одним этапом (нужны пары chosen/rejected)
         if getattr(self.config, "objective", "sft") == "orpo":

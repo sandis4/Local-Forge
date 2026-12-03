@@ -6,6 +6,9 @@ import argparse
 import sys
 import os
 
+# transformers 5.x иначе тянет hub-ядра (liger/triton) и спамит warning'ами.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
 from config import TrainingConfig, SPEED_PRESETS, DEFAULT_MODEL_PATH
 from trainer import CPUTrainer, banner
 

@@ -15,6 +15,9 @@ import threading
 import types
 from collections import OrderedDict
 
+# Не подключать hub-ядра transformers (liger/triton): на Windows нет triton.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
 import psutil
 import torch
 from safetensors import safe_open

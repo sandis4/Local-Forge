@@ -385,6 +385,22 @@ HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и
 
 ---
 
+## 9. Hub-ядра transformers и stop во время загрузки
+
+- В `main.py`, `trainer.py`, `chat_engine.py` и `model_loader.py` до
+  импорта transformers выставляется `USE_HUB_KERNELS=NO`.
+  Иначе transformers 5.x на CUDA подтягивает `kernels-community/activation`
+  и liger-ядра, спамит
+  `WARNING:kernels._internals._versions:You are using version 1 ...`
+  и может надолго залипнуть на инициализации — выглядит как «обучение не
+  начинается».
+- `_start_listener()` теперь вызывается в начале `train()`, до загрузки
+  модели. `stop`/`pause`, отправленные во время долгого load, больше не
+  игнорируются: после загрузки тренер видит `stop_requested` и выходит
+  без обучения.
+
+---
+
 ## Проверка
 
 - `cargo test --all-targets` — 18 passed (на момент записи).
