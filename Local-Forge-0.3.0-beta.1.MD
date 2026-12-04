@@ -437,6 +437,29 @@ HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и
 
 ---
 
+## 11. Подпись exe (локально)
+
+`sign_exe.ps1` создаёт самоподписанный code-signing сертификат
+`CN=Local Forge Dev` в `Cert:\CurrentUser\My`, импортирует публичную часть
+в `CurrentUser\Root` и `TrustedPublisher` и подписывает:
+`Learning on CPU\local-forge.exe`, `target\release\local-forge.exe`,
+`llama_bin\llama-server.exe`.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\sign_exe.ps1 -Create -Trust
+Get-AuthenticodeSignature "Learning on CPU\local-forge.exe"
+```
+
+Ограничения:
+- сертификат самоподписанный: другие машины/пользователи его не доверяют;
+- для публичного релиза нужен Authenticode-сертификат от CA;
+- после каждой пересборки exe подпись исчезает — подписывать заново;
+- подпись **не меняет** requestedExecutionLevel: манифест остаётся
+  `asInvoker`, поэтому если Windows требует администратора, причина не в
+  отсутствии подписи (проверяй ярлык/ACL/политики).
+
+---
+
 ## Проверка
 
 - `cargo test --all-targets` — 18 passed (на момент записи).
