@@ -44,7 +44,6 @@ pub mod icons {
     pub const DASHBOARD: char = '\u{e871}';
     pub const TUNE: char = '\u{e429}';
     pub const SETTINGS: char = '\u{e8b8}';
-    pub const HELP: char = '\u{e897}';
     pub const ADD: char = '\u{e145}';
     pub const FOLDER: char = '\u{e2c7}';
     pub const CLOSE: char = '\u{e5cd}';

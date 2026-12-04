@@ -1829,7 +1829,10 @@ fn nav_icon(painter: &egui::Painter, rect: egui::Rect, tab: Tab, color: egui::Co
         Tab::Chat => theme::icons::CHAT,
         Tab::Download => theme::icons::DASHBOARD,
         Tab::Train => theme::icons::TUNE,
-        Tab::Docs => theme::icons::HELP,
+        Tab::Docs => {
+            draw_docs_icon(painter, egui::pos2(rect.left() + 22.0, rect.center().y), color);
+            return;
+        }
         Tab::Settings => theme::icons::SETTINGS,
     };
     theme::draw_icon(
@@ -1839,6 +1842,31 @@ fn nav_icon(painter: &egui::Painter, rect: egui::Rect, tab: Tab, color: egui::Co
         21.0,
         color,
     );
+}
+
+/// Иконки «Инструкции» нет в компактном subset Material Symbols Rounded,
+/// поэтому рисуем книгу в том же линейном стиле.
+fn draw_docs_icon(painter: &egui::Painter, center: egui::Pos2, color: egui::Color32) {
+    let stroke = egui::Stroke::new(1.7_f32, color);
+    let r = egui::Rect::from_center_size(center, egui::vec2(17.0, 19.0));
+    painter.rect_stroke(r, egui::Rounding::same(2.0), stroke);
+    painter.line_segment(
+        [
+            egui::pos2(center.x, r.top() + 2.0),
+            egui::pos2(center.x, r.bottom() - 2.0),
+        ],
+        stroke,
+    );
+    for y in [r.top() + 7.0, r.top() + 11.0] {
+        painter.line_segment(
+            [egui::pos2(r.left() + 3.5, y), egui::pos2(center.x - 2.0, y)],
+            stroke,
+        );
+        painter.line_segment(
+            [egui::pos2(center.x + 2.0, y), egui::pos2(r.right() - 3.5, y)],
+            stroke,
+        );
+    }
 }
 
 impl GuiApp {
