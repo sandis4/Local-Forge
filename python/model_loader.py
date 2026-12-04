@@ -188,6 +188,35 @@ def _is_moe_config(cfg):
     return False
 
 
+def _is_qwen4_config(cfg):
+    mt = str(getattr(cfg, "model_type", "") or "").lower()
+    return mt.startswith("qwen4")
+
+
+def _causal_config(cfg):
+    """Qwen4-35B-A3B — мультимодальный Qwen4MoeConfig; для текстового
+    AutoModelForCausalLM нужен вложенный text_config."""
+    if cfg is not None and _is_qwen4_config(cfg) and getattr(cfg, "text_config", None) is not None:
+        return cfg.text_config
+    return cfg
+
+
+def _qwen4_causal_config(model_dir):
+    """Быстро вернуть text_config для Qwen4, иначе None."""
+    try:
+        import json as _json
+        with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
+            raw = _json.load(f)
+        if not str(raw.get("model_type", "")).lower().startswith("qwen4"):
+            return None
+        if not isinstance(raw.get("text_config"), dict):
+            return None
+        cfg = AutoConfig.from_pretrained(model_dir, trust_remote_code=True)
+        return _causal_config(cfg)
+    except Exception:
+        return None
+
+
 def _expert_tensors(model):
     """Параметры экспертов по имени модуля (experts / moe): сбрасываем из RAM
     только их страницы, а не всю модель."""
@@ -423,6 +452,16 @@ def load_model_auto(model_dir: str, dtype_str: str = "auto", gradient_checkpoint
 
     index, total_bytes, first_dtype = build_shard_index(model_dir)
     avail = psutil.virtual_memory().available
+    qwen4_cfg = _qwen4_causal_config(model_dir)
+    if qwen4_cfg is not None:
+        print("[Qwen4] обнаружена архитектура Qwen4; для текстового CausalLM "
+              "использую вложенный text_config.")
+        ple_shards = any(".ngram_embedding.shard_" in k for k in index)
+        if ple_shards and total_bytes > 0.80 * avail:
+            raise RuntimeError(
+                "Qwen4-35B-A3B: PLE/ngram-таблица (~90 ГБ) не влезает в RAM "
+                "и шардированный mmap этого лоадера её не поддерживает. "
+                "Используй GGUF Q4/Q3 + llama.cpp с --ple, а не transformers.")
 
     # Экспериментальный ленивый MoE: cfg нужен до выбора стратегии загрузки.
     cfg = None
@@ -485,6 +524,8 @@ def load_model_auto(model_dir: str, dtype_str: str = "auto", gradient_checkpoint
                 )
                 if attn_impl:
                     kw["attn_implementation"] = attn_impl
+                if qwen4_cfg is not None:
+                    kw["config"] = qwen4_cfg
                 model = AutoModelForCausalLM.from_pretrained(model_dir, **kw)
                 if gradient_checkpointing:
                     try:
@@ -512,6 +553,8 @@ def load_model_auto(model_dir: str, dtype_str: str = "auto", gradient_checkpoint
                       low_cpu_mem_usage=True)
             if attn_impl:
                 kw["attn_implementation"] = attn_impl
+            if qwen4_cfg is not None:
+                kw["config"] = qwen4_cfg
             model = AutoModelForCausalLM.from_pretrained(model_dir, trust_remote_code=True, **kw)
             if gradient_checkpointing:
                 try:
@@ -532,6 +575,8 @@ def load_model_auto(model_dir: str, dtype_str: str = "auto", gradient_checkpoint
         kw = dict(dtype=dtype, low_cpu_mem_usage=True)
         if attn_impl:
             kw["attn_implementation"] = attn_impl
+        if qwen4_cfg is not None:
+            kw["config"] = qwen4_cfg
         model = AutoModelForCausalLM.from_pretrained(model_dir, trust_remote_code=True, **kw)
         if gradient_checkpointing:
             model.gradient_checkpointing_enable()
@@ -546,7 +591,8 @@ def load_model_auto(model_dir: str, dtype_str: str = "auto", gradient_checkpoint
         except Exception:
             pass
     with torch.device("meta"):
-        model = AutoModelForCausalLM.from_config(cfg, trust_remote_code=True, dtype=first_dtype)
+        model = AutoModelForCausalLM.from_config(
+            _causal_config(cfg), trust_remote_code=True, dtype=first_dtype)
 
     alias = _alias_keys(index)
     handles = {}

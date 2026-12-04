@@ -190,6 +190,46 @@ def supports_flag(exe, *names):
     return any(n in text for n in names)
 
 
+def _is_qwen4_model(path):
+    low = os.path.basename(str(path)).lower()
+    return "qwen4" in low or "qwen-4" in low
+
+
+def _find_ple_tables(model):
+    """Отдельная PLE/engram-таблица Qwen4 (--ple). Лежит рядом с моделью
+    или в соседней папке engram/. Для обычных GGUF возвращает []."""
+    model = os.path.abspath(model)
+    base = os.path.basename(model)
+    here = os.path.dirname(model)
+    parent = os.path.dirname(here)
+    roots = [here, parent]
+    for root in (here, parent):
+        for sub in ("engram", "ple", "ngram"):
+            roots.append(os.path.join(root, sub))
+    found = []
+    for root in roots:
+        try:
+            for name in os.listdir(root):
+                low = name.lower()
+                if name == base:
+                    continue
+                if not (low.endswith(".gguf") or low.endswith(".gguf_file")):
+                    continue
+                if not any(k in low for k in ("ple", "engram", "ngram")):
+                    continue
+                found.append(os.path.join(root, name))
+        except OSError:
+            pass
+    uniq = sorted(set(found))
+    # Unsloth кладёт несколько альтернативных engram-таблиц (BF16/IQ4/Q8).
+    # Для --ple нужна одна таблица; берём Q8_0, иначе BF16.
+    for q in ("q8_0", "bf16", "f16"):
+        picked = [p for p in uniq if q in os.path.basename(p).lower()]
+        if picked:
+            return picked
+    return uniq
+
+
 def has_flash_attn(exe):
     """Старые сборки llama.cpp не знают -fa — проверяем по --help один раз."""
     return supports_flag(exe, "--flash-attn", "-fa")
@@ -1119,6 +1159,9 @@ class GgufBackend:
             if "gigachat4" in low:
                 hints.append("GigaChat 4: эта сборка llama.cpp не знает архитектуру. "
                              "Нужна сборка из PR #32767 (или новый llama.cpp, когда PR вольют).")
+            elif "qwen4" in low:
+                hints.append("Qwen4: нужна llama.cpp с поддержкой qwen4exp (mainline #33626+) "
+                             "и PLE-таблица через --ple.")
             else:
                 hints.append("Сборка llama.cpp не знает эту архитектуру — обнови llama-bin.")
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()][-3:]
@@ -1211,7 +1254,9 @@ class GgufBackend:
             cmd.append("-fa")
         if low_mem:
             cmd += ["-b", "512", "-ub", "128"]
-        if (self.moe_lazy or "gigachat" in os.path.basename(self.model).lower()) \
+        is_qwen4 = _is_qwen4_model(self.model)
+        is_gigachat = "gigachat" in os.path.basename(self.model).lower()
+        if (self.moe_lazy or is_gigachat or is_qwen4) \
                 and supports_flag(exe, "--no-warmup"):
             # Прогрев трогает веса всех экспертов; без него первый ответ
             # читает с SSD только реально выбранных.
@@ -1220,16 +1265,23 @@ class GgufBackend:
             # GGUF-путь: все слои на GPU, если llama_bin собран с CUDA.
             cmd += ["-ngl", "99"]
             self.gpu_offload = True
-        if "gigachat" in os.path.basename(self.model).lower():
-            # GigaChat 4: полноценный Jinja-шаблон, reasoning в deepseek-формате
-            # и один слот (гибридные GDN-слои медленнее при нескольких слотах).
+        if is_gigachat or is_qwen4:
+            # GigaChat 4 / Qwen4: полноценный Jinja-шаблон, reasoning в
+            # deepseek-формате и один слот (гибридные GDN/QSA-слои медленнее
+            # при нескольких слотах).
             if supports_flag(exe, "--jinja"):
                 cmd.append("--jinja")
             if supports_flag(exe, "--reasoning-format"):
                 cmd += ["--reasoning-format", "deepseek"]
             if supports_flag(exe, "--parallel", "-np"):
                 cmd += ["-np", "1"]
-        if self.moe_lazy or "gigachat" in os.path.basename(self.model).lower():
+            if is_qwen4:
+                ple = _find_ple_tables(self.model)
+                if ple and supports_flag(exe, "--ple"):
+                    cmd += ["--ple", ",".join(ple)]
+                elif ple:
+                    print("[Qwen4] найден PLE-файл, но llama-server не умеет --ple")
+        if self.moe_lazy or is_gigachat or is_qwen4:
             # Edge0-подход на стороне llama.cpp: эксперты не держим в VRAM.
             # --cpu-moe оставляет все MoE-веса в RAM/на диске, на GPU едут
             # только attention и плотные слои. Без этого 37B не влезет в 8 ГБ.
