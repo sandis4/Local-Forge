@@ -1325,20 +1325,6 @@ class CPUTrainer:
                   f"{os.path.abspath(original)} | cwd={os.getcwd()} | "
                   f"user={os.environ.get('USERDOMAIN', '')}\\"
                   f"{os.environ.get('USERNAME', '?')}: {first}")
-            # Важно для диагностики: ограниченный токен/AppContainer может
-            # читать модель, но не писать даже в свой профиль. whoami
-            # покажет SID групп и integrity level.
-            print(f"[Права] env OPENCODE={os.environ.get('OPENCODE', '')} "
-                  f"OPENCODE_TERMINAL={os.environ.get('OPENCODE_TERMINAL', '')}")
-            try:
-                import subprocess
-                diag = subprocess.run(
-                    ["whoami", "/groups", "/fo", "csv"],
-                    capture_output=True, text=True, encoding="oem",
-                    errors="replace", timeout=10, check=False)
-                print("[Права] token groups:\n" + (diag.stdout or "")[:4000])
-            except Exception:
-                pass
         print("[Права] Пробую выдать текущему пользователю права на папку...")
         self._grant_current_user(original)
         try:
