@@ -26,12 +26,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 API_MODEL = "current-activated"
 DEFAULT_API = "http://127.0.0.1:8000"
 DEFAULT_PORT = 8765
 DEFAULT_KEY = "1"
+# Localhost must not go through system HTTP_PROXY.
+_OPENER = build_opener(ProxyHandler({}))
 
 
 def log(message: str) -> None:
@@ -159,7 +161,7 @@ class Bridge:
     def healthy(self, timeout: float = 1.5) -> bool:
         req = Request(self.api + "/v1/models", headers=self._auth_headers())
         try:
-            with urlopen(req, timeout=timeout) as resp:
+            with _OPENER.open(req, timeout=timeout) as resp:
                 return 200 <= int(getattr(resp, "status", 200)) < 300
         except Exception:
             return False
@@ -323,7 +325,7 @@ class Handler(BaseHTTPRequestHandler):
         req = Request(target, data=body if method == "POST" else None,
                       headers=headers, method=method)
         try:
-            upstream = urlopen(req, timeout=self.bridge.upstream_timeout)
+            upstream = _OPENER.open(req, timeout=self.bridge.upstream_timeout)
         except HTTPError as e:
             self._relay_error(e)
             return
