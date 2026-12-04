@@ -452,6 +452,13 @@ HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и
 пользователя. Запускать GUI от админа для этого не нужно. Если сработал
 fallback — чекпоинты лежат во `%LOCALAPPDATA%`, а не в проекте.
 
+Если недоступен даже `%LOCALAPPDATA%`, значит процесс запущен с low
+integrity/AppContainer (например, из песочницы OpenCode). Такой процесс
+читает модель, но не может писать в medium-папки. В лог добавлены
+`whoami /groups` и `OPENCODE*`; для output выданы `Everyone`,
+`ALL APPLICATION PACKAGES` и Low integrity. Правильнее запускать ярлык
+`Local Forge.lnk` с рабочего стола, а не из IDE/песочницы.
+
 ---
 
 ## 12. Подпись exe (локально)

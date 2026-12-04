@@ -1325,6 +1325,20 @@ class CPUTrainer:
                   f"{os.path.abspath(original)} | cwd={os.getcwd()} | "
                   f"user={os.environ.get('USERDOMAIN', '')}\\"
                   f"{os.environ.get('USERNAME', '?')}: {first}")
+            # Важно для диагностики: ограниченный токен/AppContainer может
+            # читать модель, но не писать даже в свой профиль. whoami
+            # покажет SID групп и integrity level.
+            print(f"[Права] env OPENCODE={os.environ.get('OPENCODE', '')} "
+                  f"OPENCODE_TERMINAL={os.environ.get('OPENCODE_TERMINAL', '')}")
+            try:
+                import subprocess
+                diag = subprocess.run(
+                    ["whoami", "/groups", "/fo", "csv"],
+                    capture_output=True, text=True, encoding="oem",
+                    errors="replace", timeout=10, check=False)
+                print("[Права] token groups:\n" + (diag.stdout or "")[:4000])
+            except Exception:
+                pass
         print("[Права] Пробую выдать текущему пользователю права на папку...")
         self._grant_current_user(original)
         try:
@@ -1334,17 +1348,30 @@ class CPUTrainer:
         except Exception:
             pass
 
-        # Последний рубеж: локальная папка пользователя, куда точно можно
-        # писать без администратора. Иначе обучение падало бы на 12k шаге.
-        base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+        # Последний рубеж: папки, куда пишет даже ограниченный токен.
+        # Порядок: профиль пользователя, общая папка, TEMP.
         name = os.path.basename(os.path.normpath(original)) or "output"
-        fallback = os.path.join(base, "LocalForge", "output", name)
-        try:
-            self._probe_output_dir(fallback)
-        except Exception as e:
+        bases = [
+            os.environ.get("LOCALAPPDATA"),
+            os.environ.get("PUBLIC"),
+            tempfile.gettempdir(),
+        ]
+        fallback = None
+        last_err = None
+        for base in bases:
+            if not base:
+                continue
+            candidate = os.path.join(base, "LocalForge", "output", name)
+            try:
+                self._probe_output_dir(candidate)
+                fallback = candidate
+                break
+            except Exception as e:
+                last_err = e
+        if not fallback:
             raise SystemExit(
                 f"Нет прав на запись ни в '{os.path.abspath(original)}', "
-                f"ни в '{fallback}': {e}") from e
+                f"ни в запасные папки: {last_err}")
         print(f"[Права] Исходная папка недоступна без админа — сохраняю в "
               f"'{fallback}'.")
         try:
