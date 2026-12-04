@@ -12,7 +12,9 @@ mod chat;
 mod checkpoints;
 mod color;
 mod doctor;
+mod docs;
 mod downloads;
+mod gpu_check;
 mod folders;
 mod gui;
 mod i18n;
@@ -219,7 +221,7 @@ struct RunArgs {
     start: bool,
 
     /// С какой вкладки открыть окно
-    #[arg(long, default_value = "chat", value_parser = ["chat", "agent", "train", "download", "settings"])]
+    #[arg(long, default_value = "chat", value_parser = ["chat", "agent", "train", "download", "docs", "settings"])]
     tab: String,
 
     /// Тема оформления (по умолчанию — сохранённая в настройках)

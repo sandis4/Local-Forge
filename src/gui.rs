@@ -7,8 +7,10 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use eframe::egui::{self, RichText, ScrollArea};
 
 use crate::chat::Chat;
+use crate::docs;
 use crate::downloads::Downloads;
 use crate::folders::{FolderPicker, PickerResult};
+use crate::gpu_check::{self, GpuInfo};
 use crate::parse::{human_duration, Stats};
 use crate::runner::Runner;
 use crate::theme::{self, ButtonKind, Theme};
@@ -22,6 +24,7 @@ enum Tab {
     Chat,
     Train,
     Download,
+    Docs,
     Settings,
 }
 
@@ -30,6 +33,7 @@ fn tab_label(tab: Tab) -> &'static str {
         Tab::Chat => tr("Чат"),
         Tab::Train => tr("Обучение"),
         Tab::Download => tr("Хаб моделей"),
+        Tab::Docs => tr("Инструкции"),
         Tab::Settings => tr("Настройки"),
     }
 }
@@ -46,6 +50,13 @@ enum CheckState {
     Idle,
     Running(Receiver<Result<Report, String>>),
     Done(Report),
+    Failed(String),
+}
+
+enum DocsCheckState {
+    Idle,
+    Running(Receiver<Result<GpuInfo, String>>),
+    Done(GpuInfo),
     Failed(String),
 }
 
@@ -326,6 +337,8 @@ pub struct GuiApp {
     exit_code: Option<i32>,
     error: Option<String>,
     setup: SetupState,
+    docs_check: DocsCheckState,
+    docs_selected: usize,
 }
 
 const BOOL_FLAGS: &[&str] = &[
@@ -601,6 +614,8 @@ impl GuiApp {
             exit_code: None,
             error: None,
             setup: SetupState::default(),
+            docs_check: DocsCheckState::Idle,
+            docs_selected: 0,
         };
         // Никакого Python при старте: окно появляется сразу.
         // Проверка ресурсов запускается из run() после загрузки настроек.
@@ -1281,6 +1296,10 @@ impl eframe::App for GuiApp {
             self.poll_check();
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
+        if matches!(self.docs_check, DocsCheckState::Running(_)) {
+            self.poll_docs_check();
+            ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        }
         if self.phase == Phase::Running {
             self.poll();
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
@@ -1308,7 +1327,7 @@ impl eframe::App for GuiApp {
                     self.tab = Tab::Chat;
                 }
                 ui.add_space(6.0);
-                for tab in [Tab::Chat, Tab::Download, Tab::Train, Tab::Settings] {
+                for tab in [Tab::Chat, Tab::Download, Tab::Train, Tab::Docs, Tab::Settings] {
                     let selected = self.tab == tab;
                     if nav_item(ui, &self.theme, tab, tab_label(tab), selected).clicked() {
                         if self.tab != tab {
@@ -1475,6 +1494,7 @@ impl eframe::App for GuiApp {
                     .show(ui, |ui| {
                         match self.tab {
                             Tab::Chat | Tab::Download => {}
+                            Tab::Docs => self.ui_docs(ui),
                             Tab::Settings => self.ui_settings(ui),
                             Tab::Train => match self.phase {
                                 Phase::Setup => self.ui_setup(ui),
@@ -1515,6 +1535,10 @@ impl eframe::App for GuiApp {
             self.draw_splash(ctx);
         }
     }
+}
+
+fn strip_md(text: &str) -> String {
+    text.replace("**", "").replace('`', "")
 }
 
 /// Пункт M3 navigation drawer: индикатор-пилюля secondary_container.
@@ -1805,6 +1829,7 @@ fn nav_icon(painter: &egui::Painter, rect: egui::Rect, tab: Tab, color: egui::Co
         Tab::Chat => theme::icons::CHAT,
         Tab::Download => theme::icons::DASHBOARD,
         Tab::Train => theme::icons::TUNE,
+        Tab::Docs => theme::icons::HELP,
         Tab::Settings => theme::icons::SETTINGS,
     };
     theme::draw_icon(
@@ -2182,6 +2207,230 @@ impl GuiApp {
         if dirty {
             self.apply_settings();
             self.persist_settings();
+        }
+    }
+
+    fn start_docs_check(&mut self) {
+        if matches!(self.docs_check, DocsCheckState::Running(_)) {
+            return;
+        }
+        let python = self.base.python.clone();
+        let engine = self.base.engine.clone();
+        let ws = self.base.ws.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(gpu_check::run(&python, &engine, &ws));
+        });
+        self.docs_check = DocsCheckState::Running(rx);
+    }
+
+    fn poll_docs_check(&mut self) {
+        let result = match &self.docs_check {
+            DocsCheckState::Running(rx) => match rx.try_recv() {
+                Ok(res) => Some(res),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => {
+                    Some(Err(tr("Проверка прервана").to_string()))
+                }
+            },
+            _ => None,
+        };
+        if let Some(res) = result {
+            self.docs_check = match res {
+                Ok(info) => DocsCheckState::Done(info),
+                Err(e) => DocsCheckState::Failed(e),
+            };
+        }
+    }
+
+    fn ui_docs(&mut self, ui: &mut egui::Ui) {
+        let p = self.theme.pal;
+        ui.label(
+            RichText::new(tr("Инструкции"))
+                .font(egui::FontId::new(30.0, theme::bold_family()))
+                .color(p.on_surface),
+        );
+        ui.label(
+            RichText::new(tr("Пошаговые ответы на частые вопросы по железу и запуску"))
+                .size(13.0)
+                .color(p.on_surface_variant),
+        );
+        ui.add_space(12.0);
+
+        if docs::DOCS.len() > 1 {
+            for (idx, doc) in docs::DOCS.iter().enumerate() {
+                let selected = idx == self.docs_selected;
+                let kind = if selected { ButtonKind::Filled } else { ButtonKind::Outlined };
+                if theme::button(ui, &self.theme, docs::title(doc), kind, true).clicked() {
+                    self.docs_selected = idx;
+                }
+            }
+            ui.add_space(10.0);
+        }
+
+        let idx = self.docs_selected.min(docs::DOCS.len().saturating_sub(1));
+        let Some(doc) = docs::DOCS.get(idx) else {
+            return;
+        };
+        ui.label(
+            RichText::new(docs::title(doc))
+                .font(egui::FontId::new(23.0, theme::bold_family()))
+                .color(p.on_surface),
+        );
+        ui.add_space(8.0);
+
+        if doc.id == "nvidia-gpu" {
+            self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.ui_gpu_check(ui);
+            });
+            ui.add_space(10.0);
+        }
+
+        let body = docs::body(doc);
+        let body = body.split_once('\n').map(|(_, rest)| rest).unwrap_or(body);
+        self.render_markdown(ui, body);
+    }
+
+    fn ui_gpu_check(&mut self, ui: &mut egui::Ui) {
+        let p = self.theme.pal;
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(tr("Проверка NVIDIA GPU"))
+                    .font(egui::FontId::new(16.5, theme::bold_family()))
+                    .color(p.on_surface),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let running = matches!(self.docs_check, DocsCheckState::Running(_));
+                if theme::button(
+                    ui,
+                    &self.theme,
+                    tr("Проверить GPU и драйвер"),
+                    ButtonKind::Tonal,
+                    !running,
+                )
+                .clicked()
+                {
+                    self.start_docs_check();
+                }
+            });
+        });
+        ui.add_space(4.0);
+
+        match &self.docs_check {
+            DocsCheckState::Idle => {
+                ui.label(
+                    RichText::new(tr("Нажми кнопку — Local Forge определит карту и сравнит драйвер с базой NVIDIA."))
+                        .size(12.5)
+                        .color(p.on_surface_variant),
+                );
+            }
+            DocsCheckState::Running(_) => {
+                ui.label(RichText::new(tr("Проверяю GPU и драйвер…")).color(p.primary).size(13.0));
+            }
+            DocsCheckState::Failed(e) => {
+                ui.label(RichText::new(e).color(p.error).size(12.5));
+            }
+            DocsCheckState::Done(info) => {
+                if !info.ok {
+                    ui.label(
+                        RichText::new(info.error.clone().unwrap_or_else(|| tr("NVIDIA GPU не найден").into()))
+                            .color(p.error)
+                            .size(13.0),
+                    );
+                } else {
+                    if let Some(gpu) = &info.gpu {
+                        ui.label(RichText::new(gpu).size(14.0).color(p.on_surface));
+                    }
+                    if let Some(laptop) = info.laptop {
+                        ui.label(
+                            RichText::new(if laptop {
+                                tr("Ноутбучная видеокарта")
+                            } else {
+                                tr("Настольная видеокарта")
+                            })
+                            .size(12.0)
+                            .color(p.on_surface_variant),
+                        );
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(v) = &info.installed {
+                            ui.label(RichText::new(crate::tf!("Установлено: {}", "Installed: {}", v)).size(12.5).color(p.on_surface_variant));
+                        }
+                        if let Some(v) = &info.latest {
+                            ui.label(RichText::new(crate::tf!("Последняя: {}", "Latest: {}", v)).size(12.5).color(p.on_surface_variant));
+                        }
+                    });
+                    match info.update_available {
+                        Some(true) => {
+                            ui.label(RichText::new(tr("Доступно обновление драйвера")).color(warn_color()).size(13.0));
+                        }
+                        Some(false) => {
+                            ui.label(RichText::new(tr("Драйвер актуален")).color(ok_color()).size(13.0));
+                        }
+                        None => {}
+                    }
+                    if let Some(err) = &info.latest_error {
+                        ui.label(RichText::new(err).size(11.5).color(p.on_surface_variant));
+                    }
+                    if let Some(src) = &info.source {
+                        ui.label(
+                            RichText::new(crate::tf!("Источник: {}", "Source: {}", src))
+                                .size(11.0)
+                                .color(p.on_surface_variant),
+                        );
+                    }
+                    if let Some(url) = &info.driver_url {
+                        if theme::button(ui, &self.theme, tr("Открыть страницу драйвера"), ButtonKind::Outlined, true).clicked() {
+                            gpu_check::open_driver_page(url);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn render_markdown(&self, ui: &mut egui::Ui, body: &str) {
+        let p = self.theme.pal;
+        let mut code = false;
+        for raw in body.lines() {
+            let line = raw.trim_end();
+            if line.trim_start().starts_with("```") {
+                code = !code;
+                ui.add_space(3.0);
+                continue;
+            }
+            if code {
+                ui.add(
+                    egui::Label::new(RichText::new(line).monospace().size(12.0).color(p.on_surface))
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                );
+                continue;
+            }
+            let t = line.trim_start();
+            if t.is_empty() {
+                ui.add_space(6.0);
+            } else if let Some(rest) = t.strip_prefix("## ") {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(strip_md(rest))
+                        .font(egui::FontId::new(17.0, theme::bold_family()))
+                        .color(p.on_surface),
+                );
+            } else if let Some(rest) = t.strip_prefix("- ") {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("•").color(p.primary));
+                    ui.add(
+                        egui::Label::new(RichText::new(strip_md(rest)).size(13.5).color(p.on_surface_variant))
+                            .wrap_mode(egui::TextWrapMode::Wrap),
+                    );
+                });
+            } else {
+                ui.add(
+                    egui::Label::new(RichText::new(strip_md(t)).size(13.5).color(p.on_surface_variant))
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                );
+            }
         }
     }
 
@@ -2813,6 +3062,7 @@ pub fn run(base: Launch, autostart: bool, start_tab: &str, theme_name: Option<&s
             app.tab = match start_tab {
                 "train" => Tab::Train,
                 "download" => Tab::Download,
+                "docs" | "guides" | "instructions" => Tab::Docs,
                 "settings" => Tab::Settings,
                 _ => Tab::Chat,
             };
