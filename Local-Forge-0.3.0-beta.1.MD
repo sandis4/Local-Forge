@@ -437,7 +437,27 @@ HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и
 
 ---
 
-## 11. Права на папку сохранения
+## 11. OpenCode bridge (MVP)
+
+Добавлен `python/opencode_proxy.py` — локальный OpenAI-совместимый прокси
+между OpenCode и Local Forge:
+
+- OpenCode подключается к `http://127.0.0.1:8765/v1`;
+- `/v1/models` отдаёт `current-activated` сразу, без запуска модели;
+- на первом `/v1/chat/completions` прокси открывает `local-forge.exe`,
+  ждёт загрузку модели и пересылает запрос в Local Forge API (`:8000`);
+- стриминг SSE сохраняется;
+- при запуске без GUI правит `settings.json` (`chat_api=true`), чтобы API
+  включился после загрузки;
+- ключ фиксированный `1`, пороги и путь к exe настраиваются аргументами.
+
+Файлы: `python/OPENCODE_PROXY.md`,
+`python/opencode_local_forge.example.jsonc`,
+`python/start_opencode_proxy.bat`.
+
+---
+
+## 12. Права на папку сохранения
 
 `trainer.py` перед загрузкой модели проверяет `output_dir`: пишет тестовый
 файл и создаёт/удаляет тестовую **подпапку** (чекпоинты — это каталоги
@@ -461,7 +481,7 @@ integrity/AppContainer (например, из песочницы OpenCode). Т�
 
 ---
 
-## 12. Подпись exe (локально)
+## 13. Подпись exe (локально)
 
 `sign_exe.ps1` создаёт самоподписанный code-signing сертификат
 `CN=Local Forge Dev` в `Cert:\CurrentUser\My`, импортирует публичную часть

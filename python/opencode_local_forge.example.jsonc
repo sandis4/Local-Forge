@@ -1,0 +1,24 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "local-forge": {
+      "name": "Local Forge",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "env": ["LOCAL_FORGE_API_KEY"],
+      "settings": {
+        "baseURL": "http://127.0.0.1:8765/v1",
+        "headerTimeout": 900000
+      },
+      "models": {
+        "current-activated": {
+          "name": "Local Forge — текущая модель",
+          "limit": {
+            "context": 32768,
+            "output": 4096
+          }
+        }
+      }
+    }
+  },
+  "model": "local-forge/current-activated"
+}
