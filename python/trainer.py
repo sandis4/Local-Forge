@@ -13,6 +13,8 @@ import gzip
 import json
 import random
 import re
+import shutil
+import tempfile
 
 # transformers 5.x: не тянуть hub-ядра (liger/triton) — на Windows их нет,
 # а warning'и забивают stdout и мешают GUI.
@@ -1280,10 +1282,87 @@ class CPUTrainer:
                     print(f"[Продолжение] Пропущено {i + 1}/{skip_batches}...")
         return iterator
 
+    @staticmethod
+    def _probe_output_dir(path: str):
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, ".forge_write_test")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.remove(probe)
+        # Чекпоинты — это подпапки checkpoint-step-N. Проверяем именно
+        # создание каталога, иначе файл пишется, а сохранение падает.
+        probe_dir = os.path.join(path, ".forge_write_test_dir")
+        os.makedirs(probe_dir, exist_ok=True)
+        os.rmdir(probe_dir)
+
+    @staticmethod
+    def _grant_current_user(path: str):
+        """Попытка выдать текущему пользователю права на output_dir.
+        Работает только если процесс — владелец папки (WRITE_DAC)."""
+        if os.name != "nt":
+            return
+        user = os.environ.get("USERNAME")
+        if not user:
+            return
+        domain = os.environ.get("USERDOMAIN")
+        who = f"{domain}\\{user}" if domain else user
+        try:
+            import subprocess
+            subprocess.run(
+                ["icacls", path, "/grant", f"{who}:(OI)(CI)F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=20, check=False)
+        except Exception:
+            pass
+
+    def _ensure_output_writable(self):
+        original = self.config.output_dir
+        try:
+            self._probe_output_dir(original)
+            return
+        except Exception as first:
+            print(f"[Права] Нет записи в output_dir="
+                  f"{os.path.abspath(original)} | cwd={os.getcwd()} | "
+                  f"user={os.environ.get('USERDOMAIN', '')}\\"
+                  f"{os.environ.get('USERNAME', '?')}: {first}")
+        print("[Права] Пробую выдать текущему пользователю права на папку...")
+        self._grant_current_user(original)
+        try:
+            self._probe_output_dir(original)
+            print("[Права] Права выданы, продолжаю в исходную папку.")
+            return
+        except Exception:
+            pass
+
+        # Последний рубеж: локальная папка пользователя, куда точно можно
+        # писать без администратора. Иначе обучение падало бы на 12k шаге.
+        base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+        name = os.path.basename(os.path.normpath(original)) or "output"
+        fallback = os.path.join(base, "LocalForge", "output", name)
+        try:
+            self._probe_output_dir(fallback)
+        except Exception as e:
+            raise SystemExit(
+                f"Нет прав на запись ни в '{os.path.abspath(original)}', "
+                f"ни в '{fallback}': {e}") from e
+        print(f"[Права] Исходная папка недоступна без админа — сохраняю в "
+              f"'{fallback}'.")
+        try:
+            src_state = os.path.join(original, "training_state", self.STATE_FILENAME)
+            if os.path.exists(src_state):
+                dst_dir = os.path.join(fallback, "training_state")
+                os.makedirs(dst_dir, exist_ok=True)
+                shutil.copy2(src_state, os.path.join(dst_dir, self.STATE_FILENAME))
+                print("[Права] training_state скопирован в запасную папку.")
+        except Exception as e:
+            print(f"[Права] Не смог скопировать training_state: {e}")
+        self.config.output_dir = fallback
+
     def train(self):
         # Слушатель команд — до загрузки модели: иначе stop/pause во время
         # долгой загрузки игнорируются, а stdin копится.
         self._start_listener()
+        self._ensure_output_writable()
         self.load_model_and_tokenizer()
         if self.stop_requested:
             print("[Стоп] Остановка запрошена во время загрузки — выходим без обучения.")
@@ -1746,7 +1825,11 @@ class CPUTrainer:
 
     def save_model(self, subfolder: str = ""):
         save_path = os.path.join(self.config.output_dir, subfolder) if subfolder else self.config.output_dir
-        os.makedirs(save_path, exist_ok=True)
+        try:
+            os.makedirs(save_path, exist_ok=True)
+        except OSError as e:
+            print(f"[Сохранение] Не могу создать '{os.path.abspath(save_path)}': {e}")
+            raise
         print(f"\n[Сохранение] Сохранение обученных LoRA весов в '{save_path}'...")
         self.model.save_pretrained(save_path)
         self.tokenizer.save_pretrained(save_path)
