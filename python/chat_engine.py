@@ -1525,7 +1525,8 @@ class TransformersBackend:
 
         _log("torch %s cuda=%s" % (torch.__version__, torch.cuda.is_available()))
 
-        want_gpu = self.device in ("cuda", "gpu")
+        want_gpu = self.device in ("cuda", "gpu") or (
+            self.device == "auto" and torch.cuda.is_available())
         if want_gpu and not torch.cuda.is_available():
             raise RuntimeError(
                 "GPU выбран, но torch.cuda.is_available() == False: нужна CUDA-сборка "
