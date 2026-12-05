@@ -549,6 +549,8 @@ def load_model_auto(model_dir: str, dtype_str: str = "auto", gradient_checkpoint
                 load_in_4bit=True, bnb_4bit_quant_type="nf4",
                 bnb_4bit_use_double_quant=True,
                 bnb_4bit_compute_dtype=_torch.bfloat16)
+            # bitsandbytes требует, чтобы 4-bit модули целиком были на GPU:
+            # device_map с CPU-offload для NF4 не поддерживается и падает.
             kw = dict(quantization_config=qconf, device_map={"": 0},
                       low_cpu_mem_usage=True)
             if attn_impl:

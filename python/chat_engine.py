@@ -1583,6 +1583,11 @@ class TransformersBackend:
             self._trim = trim_expert_pages
             emit({"ev": "loading", "message": "MoE: эксперты читаются с SSD по требованию (эксперимент)"})
         if want_gpu:
+            devmap = getattr(model, "hf_device_map", None)
+            if isinstance(devmap, dict):
+                off = sum(1 for v in devmap.values() if str(v).lower() in ("cpu", "disk"))
+                if off:
+                    return "transformers, GPU+CPU (%d offloaded)" % off
             return "transformers, GPU (CUDA)"
         where = "mmap" if info.get("mmap") else "RAM"
         return "transformers, веса в " + where
