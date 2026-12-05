@@ -686,13 +686,15 @@ pub(crate) fn resolve_python(explicit: Option<&String>, ws: Option<&std::path::P
             } else {
                 ("bin", &["python3", "python"])
             };
-            let mut venv_dirs = vec![dir.join(".venv"), dir.join("python").join(".venv")];
+            let mut venv_dirs = Vec::new();
             if let Some(w) = ws {
-                // setup.bat / setup.sh создаёт .venv в рабочей папке проекта,
-                // а exe может лежать в target/release.
+                // setup.bat / setup.sh создаёт .venv в рабочей папке проекта;
+                // он приоритетнее старого окружения рядом с exe.
                 venv_dirs.push(w.join(".venv"));
                 venv_dirs.push(w.join("python").join(".venv"));
             }
+            venv_dirs.push(dir.join(".venv"));
+            venv_dirs.push(dir.join("python").join(".venv"));
             for cand in venv_dirs {
                 for name in venv_names {
                     let py = cand.join(venv_bin).join(name);

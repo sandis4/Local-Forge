@@ -494,8 +494,13 @@ impl Chat {
 
 
     fn ensure_engine(&mut self, python: &str, engine_dir: &Path, ws: &Path) -> Result<(), String> {
-        if self.engine.is_some() {
-            return Ok(());
+        if let Some(r) = self.engine.as_mut() {
+            if r.poll_exit().is_none() {
+                return Ok(());
+            }
+        }
+        if let Some(mut r) = self.engine.take() {
+            r.kill();
         }
         let script = engine_dir.join("chat_engine.py");
         if !script.exists() {
@@ -515,6 +520,9 @@ impl Chat {
 
     pub fn load(&mut self, python: &str, engine_dir: &Path, ws: &Path) {
         self.error = None;
+        // Новый load всегда начинает с чистого процесса: старый мог зависнуть
+        // в загрузке модели, и команда load просто стояла бы в его stdin.
+        self.unload();
         self.log.push_back(format!(
             "[Chat] python: {python} | engine: {}",
             engine_dir.display()
@@ -532,7 +540,7 @@ impl Chat {
         let threads: u64 = self.threads.trim().parse().unwrap_or(8);
         let ctx: u64 = self.ctx.trim().parse().unwrap_or(2048);
         let api_port: u64 = self.api_port.trim().parse().unwrap_or(8000);
-        self.send_json(json!({
+        let payload = json!({
             "cmd": "load",
             "model": self.model,
             "adapter": self.adapter,
@@ -543,7 +551,36 @@ impl Chat {
             "moe_lazy": self.moe_lazy,
             "api": {"enabled": self.api_enabled, "port": api_port,
                     "host": if self.api_host.trim().is_empty() { "auto" } else { self.api_host.trim() }},
-        }));
+        });
+        let mut sent = self
+            .engine
+            .as_mut()
+            .map(|r| r.send(&payload.to_string()).is_ok())
+            .unwrap_or(false);
+        if !sent {
+            // PIPE мог закрыться между spawn и записью — один раз перезапускаем.
+            if let Some(mut r) = self.engine.take() {
+                r.kill();
+            }
+            if let Err(e) = self.ensure_engine(python, engine_dir, ws) {
+                self.error = Some(e);
+                self.status = Status::Failed;
+                self.load_started = None;
+                return;
+            }
+            sent = self
+                .engine
+                .as_mut()
+                .map(|r| r.send(&payload.to_string()).is_ok())
+                .unwrap_or(false);
+        }
+        if !sent {
+            self.error = Some(crate::tf!(
+                "Не удалось передать команду загрузки движку.",
+                "Could not send the load command to the engine.").to_string());
+            self.status = Status::Failed;
+            self.load_started = None;
+        }
     }
 
     pub fn api_apply(&mut self) {
