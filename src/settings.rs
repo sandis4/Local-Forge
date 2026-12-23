@@ -18,6 +18,10 @@ pub struct AppSettings {
     pub chat_kv: String,
     /// Экспериментальный ленивый MoE: эксперты читаются с SSD по требованию.
     pub chat_moe_lazy: bool,
+    /// DFlash2: спекулятивное декодирование с draft-моделью (GGUF).
+    pub chat_dflash: bool,
+    /// Путь к draft GGUF; пусто — авто-поиск в models_gguf.
+    pub chat_dflash_path: String,
     /// auto | cpu | cuda — где считать чат и обучение.
     pub device: String,
     pub chat_max_tokens: u32,
@@ -58,6 +62,8 @@ impl Default for AppSettings {
             chat_ctx: 2048,
             chat_kv: "f16".into(),
             chat_moe_lazy: false,
+            chat_dflash: false,
+            chat_dflash_path: String::new(),
             device: "auto".into(),
             chat_max_tokens: 256,
             chat_temp: 0.7,

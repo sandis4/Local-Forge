@@ -98,9 +98,21 @@ fn dir_size_mb(path: &Path) -> f64 {
     total as f64 / (1024.0 * 1024.0)
 }
 
+/// Есть ли рядом с llama-server CUDA-бэкенд (как в chat_engine.py).
+fn llama_has_cuda(ws: &Path) -> bool {
+    let dir = ws.join("llama_bin");
+    ["ggml-cuda.dll", "libggml-cuda.so", "ggml-cuda.so"]
+        .iter()
+        .any(|n| dir.join(n).is_file())
+}
+
 pub struct Chat {
     pub model: String,
     pub adapter: String,
+    /// DFlash2: включить спекулятивное декодирование с draft-моделью.
+    pub dflash: bool,
+    /// Путь к draft GGUF; пусто — ищем рядом автоматически.
+    pub dflash_path: String,
     pub threads: String,
     pub ctx: String,
     pub max_tokens: String,
@@ -113,6 +125,8 @@ pub struct Chat {
     pub messages: Vec<Msg>,
     pub input: String,
     pub models: Vec<ModelEntry>,
+    /// Найденные DFlash/DFlash2 draft-модели (для авто-подстановки).
+    pub drafts: Vec<String>,
     pub adapters: Vec<String>,
     pub status: Status,
     pub backend: String,
@@ -142,7 +156,9 @@ pub struct Chat {
     pub web_note: String,
     show_adv: bool,
     workspace: String,
-    scan_rx: Option<std::sync::mpsc::Receiver<(Vec<ModelEntry>, Vec<String>)>>,
+    /// Рядом с llama_bin есть ggml-cuda — GGUF может уйти на GPU.
+    gguf_has_cuda: bool,
+    scan_rx: Option<std::sync::mpsc::Receiver<(Vec<ModelEntry>, Vec<String>, Vec<String>)>>,
     params_rx: Option<std::sync::mpsc::Receiver<Vec<(String, Option<u64>)>>>,
     engine: Option<Runner>,
     /// Когда началась загрузка — для watchdog, если движок молчит.
@@ -270,8 +286,25 @@ fn scan_adapters(ws: &Path) -> Vec<String> {
     adapters
 }
 
-fn scan_workspace(ws: &Path) -> (Vec<ModelEntry>, Vec<String>) {
-    (scan_models(ws), scan_adapters(ws))
+/// Модели, draft-модели DFlash и адаптеры. Draft-файлы не должны
+/// попадать в список основных моделей — иначе их можно «загрузить» как чат.
+fn scan_workspace(ws: &Path) -> (Vec<ModelEntry>, Vec<String>, Vec<String>) {
+    let all = scan_models(ws);
+    let mut models = Vec::with_capacity(all.len());
+    let mut drafts = Vec::new();
+    for m in all {
+        // Шарды уже собраны в один путь первого шарда; проверяем
+        // метаданные только если имя намекает на draft: иначе это лишний
+        // проход по заголовку каждого GGUF.
+        let low = m.path.to_lowercase();
+        let looks_draft = low.ends_with(".gguf") && (low.contains("dflash") || low.contains("draft"));
+        if looks_draft && models::is_dflash_draft(&ws.join(&m.path)) {
+            drafts.push(m.path);
+        } else {
+            models.push(m);
+        }
+    }
+    (models, drafts, scan_adapters(ws))
 }
 
 /// События chat_engine.py: `{"ev": "...", ...}`.
@@ -367,6 +400,8 @@ impl Chat {
         let mut chat = Self {
             model: String::new(),
             adapter: String::new(),
+            dflash: false,
+            dflash_path: String::new(),
             threads: "8".into(),
             ctx: "2048".into(),
             max_tokens: "256".into(),
@@ -377,6 +412,7 @@ impl Chat {
             messages: Vec::new(),
             input: String::new(),
             models: Vec::new(),
+            drafts: Vec::new(),
             adapters: Vec::new(),
             status: Status::Unloaded,
             backend: String::new(),
@@ -405,6 +441,7 @@ impl Chat {
             web_note: String::new(),
             show_adv: false,
             workspace: ws.display().to_string(),
+            gguf_has_cuda: llama_has_cuda(ws),
             scan_rx: None,
             params_rx: None,
             engine: None,
@@ -430,8 +467,9 @@ impl Chat {
     pub fn poll_scan(&mut self, ws: &Path) -> bool {
         let Some(rx) = &self.scan_rx else { return false };
         match rx.try_recv() {
-            Ok((models, adapters)) => {
+            Ok((models, drafts, adapters)) => {
                 self.models = models;
+                self.drafts = drafts;
                 self.adapters = adapters;
                 if self.model.is_empty() {
                     self.model = self.models.first().map(|m| m.path.clone()).unwrap_or_default();
@@ -549,6 +587,8 @@ impl Chat {
             "kv_type": self.kv_type,
             "device": self.device,
             "moe_lazy": self.moe_lazy,
+            "dflash": self.dflash,
+            "dflash_path": self.dflash_path,
             "api": {"enabled": self.api_enabled, "port": api_port,
                     "host": if self.api_host.trim().is_empty() { "auto" } else { self.api_host.trim() }},
         });
@@ -955,6 +995,20 @@ impl Chat {
                 if !self.backend.is_empty() {
                     theme::chip(ui, theme, &self.backend);
                 }
+                let est = self.memory_estimate();
+                if est.fit != crate::memory::Fit::Unknown {
+                    let (mark, color) = fit_mark(theme, est.fit);
+                    ui.label(
+                        RichText::new(crate::tf!(
+                            "≈ {:.1} ГБ",
+                            "≈ {:.1} GB",
+                            est.total_gb
+                        ))
+                        .size(12.0)
+                        .color(p.on_surface_variant),
+                    );
+                    ui.label(RichText::new(mark).color(color).strong());
+                }
                 if theme::button(ui, theme, tr("Параметры"), ButtonKind::Text, true).clicked() {
                     self.show_adv = !self.show_adv;
                 }
@@ -1221,6 +1275,123 @@ impl Chat {
         });
     }
 
+    /// Приблизительная память на текущую загрузку: веса + KV + буфер.
+    /// Строка намеренно короткая и обновляется при каждом кадре:
+    /// свободная VRAM меняется, пока открыто окно.
+    fn memory_estimate(&self) -> crate::memory::Estimate {
+        let ctx: u32 = self.ctx.trim().parse().unwrap_or(2048);
+        let (gpu, _) = self.gpu_for_estimate();
+        let draft = if self.dflash {
+            if self.dflash_path.trim().is_empty() {
+                self.drafts.first().map(|d| self.workspace_path(d))
+            } else {
+                Some(self.workspace_path(&self.dflash_path))
+            }
+        } else {
+            None
+        };
+        crate::memory::estimate_chat(
+            &self.workspace_path(&self.model),
+            draft.as_deref(),
+            ctx,
+            &self.kv_type,
+            gpu,
+        )
+    }
+
+    fn memory_estimate_row(&self, ui: &mut egui::Ui, theme: &Theme) {
+        let p = theme.pal;
+        let (gpu, gpu_note) = self.gpu_for_estimate();
+        let est = self.memory_estimate();
+        ui.label(theme.section(tr("Память")));
+        ui.label(
+            RichText::new(crate::tf!(
+                "≈ {:.1} ГБ: веса {:.1} + KV {:.1} + буфер {:.1}{}",
+                "≈ {:.1} GB: weights {:.1} + KV {:.1} + buffer {:.1}{}",
+                est.total_gb,
+                est.weights_gb,
+                est.kv_gb,
+                est.compute_gb,
+                if est.draft_gb > 0.0 {
+                    crate::tf!(" + draft {:.1}", " + draft {:.1}", est.draft_gb)
+                } else {
+                    String::new()
+                }
+            ))
+            .size(12.5),
+        );
+        let (avail, name) = if gpu {
+            (est.vram_free_gb, tr("VRAM свободно"))
+        } else {
+            (est.ram_free_gb, tr("RAM свободно"))
+        };
+        let (mark, color) = fit_mark(theme, est.fit);
+        let verdict = match est.fit {
+            crate::memory::Fit::Fits => crate::tf!("влезает в {}", "fits in {}", name),
+            crate::memory::Fit::RamOnly => format!(
+                "{} ({:.1} {})",
+                crate::tf!("не влезает в VRAM — пойдёт через RAM/mmap", "does not fit VRAM — RAM/mmap"),
+                est.ram_free_gb,
+                tr("RAM свободно")
+            ),
+            crate::memory::Fit::TooBig => crate::tf!(
+                "не влезает и в {} — нужен mmap с диска",
+                "does not fit even in {} — disk mmap needed",
+                name
+            ),
+            crate::memory::Fit::Unknown => tr("нет модели — оценка недоступна").to_string(),
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(crate::tf!(
+                    "{} {:.1} ГБ · {}",
+                    "{} {:.1} GB · {}",
+                    name,
+                    avail,
+                    verdict
+                ))
+                .size(12.0)
+                .color(p.on_surface_variant),
+            );
+            ui.label(RichText::new(mark).color(color).strong());
+            ui.label(RichText::new(gpu_note).size(11.5).color(p.on_surface_variant));
+        });
+    }
+
+    /// Куда целится оценка и есть ли GPU-устройство у текущего бэкенда.
+    fn gpu_for_estimate(&self) -> (bool, String) {
+        let gguf = self.model.to_lowercase().ends_with(".gguf");
+        if !gguf {
+            let cuda = self.device == "cuda" || (self.device == "auto" && self.gguf_has_cuda);
+            return (
+                cuda && crate::sysinfo::vram().1 > 0.0,
+                if cuda {
+                    tr("GPU: transformers").to_string()
+                } else {
+                    tr("CPU").to_string()
+                },
+            );
+        }
+        let cuda = self.gguf_has_cuda && self.device != "cpu";
+        (
+            cuda,
+            if cuda {
+                tr("GPU: llama.cpp").to_string()
+            } else {
+                tr("CPU: llama.cpp").to_string()
+            },
+        )
+    }
+
+    fn workspace_path(&self, rel: &str) -> std::path::PathBuf {
+        let path = std::path::Path::new(rel);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::path::Path::new(&self.workspace).join(path)
+        }
+    }
+
     fn composer(
         &mut self,
         ui: &mut egui::Ui,
@@ -1397,6 +1568,37 @@ impl Chat {
                         "Экспериментально: transformers — эксперты читаются с SSD по требованию; GGUF — mmap без прогрева и сброс страниц после ответа. Сильно нагружает диск и CPU.",
                     )));
                 }
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if theme::switch(ui, theme, &mut self.dflash, "DFlash 2") {
+                        // значение уйдёт в движок при следующей загрузке
+                    }
+                    if self.dflash {
+                        ui.label(theme.label(tr("draft-модель")));
+                        let cur = if self.dflash_path.is_empty() {
+                            if let Some(d) = self.drafts.first() {
+                                d.clone()
+                            } else {
+                                tr("авто: не найдена").to_string()
+                            }
+                        } else {
+                            self.dflash_path.clone()
+                        };
+                        egui::ComboBox::from_id_salt("dflash_draft")
+                            .selected_text(cur)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.dflash_path, String::new(), tr("авто"));
+                                for d in &self.drafts {
+                                    ui.selectable_value(&mut self.dflash_path, d.clone(), d);
+                                }
+                            });
+                    }
+                });
+                if self.dflash {
+                    ui.label(theme.label(tr(
+                        "Спекулятивное декодирование: нужен DFlash/DFlash2 draft GGUF (llama.cpp). Драфт-модель должна подходить целевой — иначе спекуляция не запустится.",
+                    )));
+                }
                 ui.horizontal(|ui| {
                     ui.label(theme.label(tr("LoRA-адаптер")));
                     let current = if self.adapter.is_empty() {
@@ -1431,6 +1633,8 @@ impl Chat {
                             .hint_text(self.workspace.clone()),
                     );
                 }
+                ui.add_space(10.0);
+                self.memory_estimate_row(ui, theme);
                 ui.add_space(12.0);
                 ui.label(theme.section(tr("Публичный API")));
                 if ui.checkbox(&mut self.api_enabled, tr("Открыть доступ к текущей модели")).changed() {
@@ -1483,7 +1687,7 @@ impl Chat {
             open = false;
         }
         self.show_adv = open;
-        if api_dirty {
+                if api_dirty {
             self.api_apply();
         }
         if reload {
@@ -1499,6 +1703,16 @@ impl Drop for Chat {
             let _ = r.wait_exit(std::time::Duration::from_secs(3));
             r.kill();
         }
+    }
+}
+
+/// Значок и цвет для итога оценки памяти.
+fn fit_mark(theme: &Theme, fit: crate::memory::Fit) -> (&'static str, egui::Color32) {
+    match fit {
+        crate::memory::Fit::Fits => ("✓", theme::ok_color()),
+        crate::memory::Fit::RamOnly => ("!", theme::warn_color()),
+        crate::memory::Fit::TooBig => ("✕", theme.pal.error),
+        crate::memory::Fit::Unknown => ("·", theme.pal.on_surface_variant),
     }
 }
 
@@ -1599,7 +1813,7 @@ mod tests {
         std::fs::create_dir_all(&gg).unwrap();
         std::fs::write(gg.join("m-Q4-00001-of-00002.gguf"), b"aa").unwrap();
         std::fs::write(gg.join("m-Q4-00002-of-00002.gguf"), b"bbbb").unwrap();
-        let (models, _) = scan_workspace(&dir);
+        let (models, _, _) = scan_workspace(&dir);
         let found: Vec<_> = models.iter().filter(|m| m.path.ends_with(".gguf")).collect();
         assert_eq!(found.len(), 1);
         assert!(found[0].path.ends_with("00001-of-00002.gguf"));

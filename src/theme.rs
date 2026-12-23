@@ -54,6 +54,16 @@ pub const R_DIALOG: f32 = 28.0;
 /// Полностью скруглённая сторона: egui сам обрежет радиус до половины высоты.
 pub const R_FULL: f32 = 999.0;
 
+/// Цвета статусов вне палитры M3 (как в Google Material):
+/// предупреждение — янтарный, успех — зелёный.
+pub fn warn_color() -> Color32 {
+    Color32::from_rgb(0xFF, 0xB4, 0x4D)
+}
+
+pub fn ok_color() -> Color32 {
+    Color32::from_rgb(0x6D, 0xD5, 0x8C)
+}
+
 /// Material Symbols Rounded: коды глифов для интерфейсных иконок.
 pub mod icons {
     pub const CHAT: char = '\u{e0cb}';

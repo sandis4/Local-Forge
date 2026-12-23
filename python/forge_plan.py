@@ -235,6 +235,30 @@ def check_memory(s, hw, plan, cfg):
     if s.get("optimizer") == "galore" and s.get("tune_mode") != "full":
         add("info", "optimizer", "GaLore раскрывается в режиме full — в lora работает вполсилы")
 
+    # Суммарный ориентир: веса + активации + логиты против свободной памяти.
+    # Это оценка «влезет ли вообще», а не гарантия: точные цифры зависят
+    # от слоёв, dtype и фрагментации. Показываем её одной строкой.
+    if weights > 0:
+        act_gb = 0.0
+        if hidden and layers:
+            factor = 4.0 * (1.0 if ckpt else 1.0)
+            act_bytes = hidden * layers * ml * bs * 2 * factor
+            if ckpt:
+                act_bytes = act_bytes / max(1.0, layers ** 0.5)
+            act_gb = act_bytes / 1e9
+        logits_gb = (vocab * ml * bs * 4 / 1e9) if vocab else 0.0
+        total_gb = weights + act_gb + logits_gb
+        limit = vram_free if cuda else ram_avail
+        target = "VRAM" if cuda else "RAM"
+        if limit > 0:
+            detail = (f"веса {weights:.1f} + активации {act_gb:.1f} + "
+                      f"логиты {logits_gb:.1f}")
+            message = f"Нужно ~{total_gb:.1f} ГБ ({detail}) из {limit:.1f} ГБ {target}"
+            if total_gb > limit:
+                add("warn", "memory", message + " — не хватает, будет mmap/offload и медленнее")
+            else:
+                add("ok", "memory", message + " — запас есть")
+
 
 def check_precision(s, hw):
     amp = bool(s.get("amp", True))

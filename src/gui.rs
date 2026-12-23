@@ -13,7 +13,7 @@ use crate::folders::{FolderPicker, PickerResult};
 use crate::gpu_check::{self, GpuInfo};
 use crate::parse::{human_duration, Stats};
 use crate::runner::Runner;
-use crate::theme::{self, ButtonKind, Theme};
+use crate::theme::{self, ok_color, ButtonKind, Theme};
 use crate::validate::{self, Report, Settings};
 use crate::Launch;
 
@@ -507,13 +507,7 @@ fn form_text_field<'a>(form: &'a mut Form, key: &str) -> Option<&'a mut String> 
     }
 }
 
-fn warn_color() -> egui::Color32 {
-    egui::Color32::from_rgb(0xFF, 0xB4, 0x4D)
-}
-
-fn ok_color() -> egui::Color32 {
-    egui::Color32::from_rgb(0x6D, 0xD5, 0x8C)
-}
+use crate::theme::warn_color;
 
 fn open_url(url: &str) {
     #[cfg(windows)]
@@ -778,7 +772,9 @@ impl GuiApp {
             || self.settings.chat_api != c.api_enabled
             || self.settings.chat_api_port != c.api_port.trim().parse().unwrap_or(8000)
             || self.settings.chat_api_host != c.api_host
-            || self.settings.agent_root != c.agent_root;
+            || self.settings.agent_root != c.agent_root
+            || self.settings.chat_dflash != c.dflash
+            || self.settings.chat_dflash_path != c.dflash_path;
         if !changed {
             return;
         }
@@ -790,6 +786,8 @@ impl GuiApp {
         self.settings.chat_api_port = c.api_port.trim().parse().unwrap_or(8000);
         self.settings.chat_api_host = c.api_host.clone();
         self.settings.agent_root = c.agent_root.clone();
+        self.settings.chat_dflash = c.dflash;
+        self.settings.chat_dflash_path = c.dflash_path.clone();
         self.persist_settings();
     }
 
@@ -804,6 +802,8 @@ impl GuiApp {
         self.chat.ctx = self.settings.chat_ctx.to_string();
         self.chat.kv_type = self.settings.chat_kv.clone();
         self.chat.moe_lazy = self.settings.chat_moe_lazy;
+        self.chat.dflash = self.settings.chat_dflash;
+        self.chat.dflash_path = self.settings.chat_dflash_path.clone();
         self.chat.device = self.settings.device.clone();
         self.chat.max_tokens = self.settings.chat_max_tokens.to_string();
         self.chat.temp = format!("{}", self.settings.chat_temp);
@@ -1284,8 +1284,12 @@ impl eframe::App for GuiApp {
             self.splash_alpha = (self.splash_alpha - dt / 0.28).max(0.0);
             if self.splash_alpha <= 0.0 {
                 self.initializing = false;
+                // Иначе ветка «fading» будет просить перерисовку вечно
+                // и GUI крутится на 60 fps в простое.
+                self.splash_fading = false;
+            } else {
+                ctx.request_repaint();
             }
-            ctx.request_repaint();
         } else if self.initializing {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
@@ -2498,6 +2502,16 @@ impl GuiApp {
                     crate::tf!("CPU {} потоков", "CPU {} threads", hw.cpu.unwrap_or(0))
                 });
                 self.preview_row(ui, tr("RAM свободно"), crate::tf!("{:.1} ГБ", "{:.1} GB", hw.ram_avail_gb.unwrap_or(0.0)));
+                // Суммарная оценка из forge_plan (уровень "memory").
+                if let Some(m) = rep.checks.iter().find(|c| c.field == "memory") {
+                    let color = match m.level.as_str() {
+                        "warn" => warn_color(),
+                        "error" => p.error,
+                        "ok" => ok_color(),
+                        _ => p.on_surface_variant,
+                    };
+                    ui.label(RichText::new(&m.message).size(12.0).color(color));
+                }
             }
         });
     }

@@ -142,6 +142,26 @@ def find_llama_server():
     return None
 
 
+def find_dflash_draft(model_path):
+    """Ищет DFlash/DFlash2 draft GGUF рядом с моделью.
+
+    Имя файла должно содержать draft/dflash; при нескольких вариантах
+    берём первый по имени (детерминированно). Пусто — не нашли.
+    """
+    base = os.path.dirname(os.path.abspath(model_path))
+    if not base or not os.path.isdir(base):
+        return ""
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return ""
+    for name in names:
+        low = name.lower()
+        if low.endswith(".gguf") and ("dflash" in low or "draft" in low):
+            return os.path.join(base, name)
+    return ""
+
+
 _PHYSICAL_CORES = None
 
 
@@ -1019,15 +1039,20 @@ class _ServerExit(RuntimeError):
 
 
 class GgufBackend:
-    def __init__(self, model, threads, ctx, kv_type="f16", moe_lazy=False, device="auto"):
+    def __init__(self, model, threads, ctx, kv_type="f16", moe_lazy=False, device="auto",
+                 dflash=False, dflash_path=""):
         self.model = model
         self.threads = max(1, min(int(threads), physical_cores()))
         self.ctx = ctx
         self.kv_type = kv_type
         self.moe_lazy = bool(moe_lazy)
         self.device = str(device or "auto").lower()
+        # DFlash2: спекулятивное декодирование с draft-моделью.
+        self.dflash = bool(dflash)
+        self.dflash_path = dflash_path or ""
         self.gpu_offload = False
         self.moe_cpu = False
+        self.dflash_active = False
         self.proc = None
         self.port = None
         self.native_reasoning = False
@@ -1294,6 +1319,17 @@ class GgufBackend:
         if self.kv_type and self.kv_type != "f16":
             # Сжатый KV-кэш экономит RAM на длинном контексте (как в Unsloth).
             cmd += ["-ctk", self.kv_type, "-ctv", self.kv_type]
+        if self.dflash:
+            draft = self.dflash_path or find_dflash_draft(self.model)
+            if draft and supports_flag(exe, "--spec-type"):
+                cmd += ["--spec-type", "draft-dflash2", "-md", draft,
+                        "--spec-draft-n-max", "7"]
+                self.dflash_active = True
+                if self.kv_type and self.kv_type != "f16":
+                    cmd += ["-ctkd", self.kv_type, "-ctvd", self.kv_type]
+            else:
+                emit({"ev": "loading", "message":
+                      "DFlash 2: draft-модель не найдена (нужен GGUF рядом с основной) — работаю без спекуляции"})
         return cmd
 
     def _run(self, exe, flash_attn, low_mem=False):
@@ -1319,6 +1355,8 @@ class GgufBackend:
                             note += " · MoE CPU"
                         if self.gpu_offload:
                             note += " · GPU"
+                        if getattr(self, "dflash_active", False):
+                            note += " · DFlash 2"
                         return "llama.cpp, контекст %d, потоков %d%s" % (self.ctx, self.threads, note)
             except Exception:
                 pass
@@ -1767,13 +1805,16 @@ def main():
             ctx = int(req.get("ctx") or CTX_DEFAULT)
             moe_lazy = bool(req.get("moe_lazy"))
             device = str(req.get("device") or "auto")
-            _log("LOAD model=%r adapter=%r threads=%r ctx=%r moe=%r device=%r"
-                 % (model, adapter, threads, ctx, moe_lazy, device))
+            dflash = bool(req.get("dflash"))
+            dflash_path = str(req.get("dflash_path") or "")
+            _log("LOAD model=%r adapter=%r threads=%r ctx=%r moe=%r device=%r dflash=%r"
+                 % (model, adapter, threads, ctx, moe_lazy, device, dflash))
             try:
                 kv_type = req.get("kv_type") or "f16"
                 with backend_lock:
                     if model.lower().endswith(".gguf"):
-                        backend = GgufBackend(model, threads, ctx, kv_type, moe_lazy, device)
+                        backend = GgufBackend(model, threads, ctx, kv_type, moe_lazy, device,
+                                              dflash=dflash, dflash_path=dflash_path)
                         backend_kind = "gguf"
                     else:
                         backend = TransformersBackend(model, adapter, threads, moe_lazy, device)

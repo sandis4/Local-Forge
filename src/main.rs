@@ -18,6 +18,7 @@ mod gpu_check;
 mod folders;
 mod gui;
 mod i18n;
+mod memory;
 mod models;
 mod parse;
 mod runner;
