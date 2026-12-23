@@ -655,41 +655,43 @@ impl GuiApp {
         let p = self.theme.pal;
         let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         egui::TopBottomPanel::top("titlebar")
-            .exact_height(48.0)
+            .exact_height(56.0)
             .frame(
                 egui::Frame::none()
                     .fill(p.surface_container_low)
                     .inner_margin(egui::Margin::symmetric(16.0, 0.0)),
             )
             .show(ctx, |ui| {
-                let full = ui.max_rect();
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(full.left(), full.bottom() - 0.5),
-                        egui::pos2(full.right(), full.bottom() - 0.5),
-                    ],
-                    egui::Stroke::new(1.0_f32, p.outline_variant),
-                );
                 ui.horizontal_centered(|ui| {
+                    // M3 top app bar: круглый тональный знак + название,
+                    // затем заголовок экрана. Без разделительной линии.
                     let (mark, _) =
-                        ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                    ui.painter().rect_filled(mark, egui::Rounding::ZERO, p.primary);
+                        ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
+                    ui.painter()
+                        .circle_filled(mark.center(), 15.0, p.primary_container);
+                    ui.painter().text(
+                        mark.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "LF",
+                        egui::FontId::new(11.5, theme::medium_family()),
+                        p.on_primary_container,
+                    );
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("LOCAL FORGE")
-                            .font(egui::FontId::new(10.5, egui::FontFamily::Monospace))
+                        RichText::new("Local Forge")
+                            .font(theme::title_font(14.0))
                             .color(p.on_surface_variant),
                     );
                     ui.add_space(10.0);
                     ui.label(
                         RichText::new("/")
-                            .font(egui::FontId::new(11.0, egui::FontFamily::Monospace))
+                            .font(egui::FontId::new(13.0, egui::FontFamily::Monospace))
                             .color(p.outline),
                     );
                     ui.add_space(10.0);
                     ui.label(
                         RichText::new(self.tab_title())
-                            .font(theme::title_font(17.0))
+                            .font(theme::title_font(20.0))
                             .color(p.on_surface),
                     );
 
@@ -749,13 +751,13 @@ impl GuiApp {
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
                         "LF",
-                        egui::FontId::new(27.0, theme::bold_family()),
+                        egui::FontId::new(27.0, theme::medium_family()),
                         p.on_primary_container,
                     );
                     ui.add_space(16.0);
                     ui.label(
                         RichText::new("Local Forge")
-                            .font(egui::FontId::new(28.0, theme::bold_family()))
+                            .font(egui::FontId::new(28.0, theme::medium_family()))
                             .color(p.on_surface),
                     );
                     ui.add_space(14.0);
@@ -1341,15 +1343,9 @@ impl eframe::App for GuiApp {
                     }
                 }
 
-                ui.add_space(14.0);
-                self.theme.hairline(ui);
-                ui.add_space(8.0);
+                ui.add_space(16.0);
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(tr("ПРОЕКТЫ"))
-                            .font(egui::FontId::new(10.0, egui::FontFamily::Monospace))
-                            .color(p.on_surface_variant),
-                    );
+                    ui.label(self.theme.section(tr("ПРОЕКТЫ")));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if add_icon_button(ui, &self.theme).clicked() {
                             let start = if self.settings.active_project.trim().is_empty() {
@@ -1398,7 +1394,7 @@ impl eframe::App for GuiApp {
                                 )
                                 .fill(egui::Color32::TRANSPARENT)
                                 .stroke(egui::Stroke::NONE)
-                                .rounding(egui::Rounding::same(4.0)),
+                                .rounding(egui::Rounding::same(16.0)),
                             )
                             .clicked()
                         {
@@ -1412,20 +1408,20 @@ impl eframe::App for GuiApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         let (mark, _) = ui.allocate_exact_size(
-                            egui::vec2(7.0, 7.0),
+                            egui::vec2(10.0, 10.0),
                             egui::Sense::hover(),
                         );
-                        ui.painter().rect_filled(mark, egui::Rounding::ZERO, p.primary);
+                        ui.painter().circle_filled(mark.center(), 5.0, p.primary);
                         ui.add_space(6.0);
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new("LOCAL FORGE")
-                                    .font(egui::FontId::new(10.0, egui::FontFamily::Monospace))
+                                RichText::new("Local Forge")
+                                    .font(theme::title_font(13.0))
                                     .color(p.on_surface),
                             );
                             ui.label(
                                 RichText::new(tr("работает локально"))
-                                    .font(egui::FontId::new(9.5, egui::FontFamily::Monospace))
+                                    .size(11.0)
                                     .color(p.on_surface_variant),
                             );
                         });
@@ -1541,28 +1537,29 @@ fn strip_md(text: &str) -> String {
     text.replace("**", "").replace('`', "")
 }
 
-/// Пункт M3 navigation drawer: индикатор-пилюля secondary_container.
+/// Пункт M3 navigation drawer: активный пункт — пилюля secondary_container
+/// (как в Material You), а не вертикальная черта.
 fn nav_item(ui: &mut egui::Ui, theme: &Theme, tab: Tab, label: &str, selected: bool) -> egui::Response {
     let p = theme.pal;
     let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), 44.0),
+        egui::vec2(ui.available_width(), 48.0),
         egui::Sense::click(),
     );
+    let pill = rect.shrink2(egui::vec2(0.0, 3.0));
     let painter = ui.painter();
-    if resp.hovered() && !selected {
-        painter.rect_filled(rect, egui::Rounding::same(4.0), p.surface_container);
-    }
     if selected {
-        let bar = egui::Rect::from_min_size(
-            egui::pos2(rect.left(), rect.top() + 2.0),
-            egui::vec2(3.0, rect.height() - 4.0),
-        );
-        painter.rect_filled(bar, egui::Rounding::ZERO, p.primary);
+        painter.rect_filled(pill, egui::Rounding::same(24.0), p.secondary_container);
+    } else if resp.hovered() {
+        painter.rect_filled(pill, egui::Rounding::same(24.0), p.surface_container_highest);
     }
-    let fg = if selected { p.on_surface } else { p.on_surface_variant };
+    let fg = if selected {
+        p.on_secondary_container
+    } else {
+        p.on_surface_variant
+    };
     nav_icon(painter, rect, tab, fg, fg);
     painter.text(
-        egui::pos2(rect.left() + 48.0, rect.center().y),
+        egui::pos2(rect.left() + 50.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
         theme::title_font(14.0),
@@ -1571,14 +1568,16 @@ fn nav_item(ui: &mut egui::Ui, theme: &Theme, tab: Tab, label: &str, selected: b
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Иконка «+» для добавления проекта.
+/// M3 tonal icon button: круглая тональная подложка 32×32, «+» по центру.
 fn add_icon_button(ui: &mut egui::Ui, theme: &Theme) -> egui::Response {
     let p = theme.pal;
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .circle_filled(rect.center(), 12.0, p.surface_container_high);
-    }
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::click());
+    let fill = if resp.hovered() {
+        p.surface_container_highest
+    } else {
+        p.surface_container_high
+    };
+    ui.painter().circle_filled(rect.center(), 16.0, fill);
     theme::draw_icon(
         ui.painter(),
         rect.center(),
@@ -1599,21 +1598,16 @@ fn project_row(
 ) -> (bool, bool) {
     let p = theme.pal;
     let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), 36.0),
+        egui::vec2(ui.available_width(), 40.0),
         egui::Sense::click(),
     );
     let painter = ui.painter().clone();
     if active {
-        painter.rect_filled(rect, egui::Rounding::same(4.0), p.surface_container);
-        let bar = egui::Rect::from_min_size(
-            egui::pos2(rect.left() + 4.0, rect.center().y - 12.0),
-            egui::vec2(3.0, 24.0),
-        );
-        painter.rect_filled(bar, egui::Rounding::ZERO, p.primary);
+        painter.rect_filled(rect, egui::Rounding::same(20.0), p.secondary_container);
     } else if resp.hovered() {
-        painter.rect_filled(rect, egui::Rounding::same(4.0), p.surface_container);
+        painter.rect_filled(rect, egui::Rounding::same(20.0), p.surface_container_highest);
     }
-    let fg = p.on_surface;
+    let fg = if active { p.on_secondary_container } else { p.on_surface };
     theme::draw_icon(
         &painter,
         egui::pos2(rect.left() + 22.0, rect.center().y),
@@ -1673,61 +1667,58 @@ fn project_row(
     (row_clicked && !del_clicked, del_clicked)
 }
 
-/// M3 extended FAB в начале drawer: «Новый чат».
+/// M3 extended FAB в начале drawer: тональная пилюля primary_container,
+/// высота 56, радиус 16, иконка и подпись on_primary_container.
 fn new_chat_button(ui: &mut egui::Ui, theme: &Theme) -> egui::Response {
     let p = theme.pal;
     let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), 44.0),
+        egui::vec2(ui.available_width(), 56.0),
         egui::Sense::click(),
     );
     let fill = if resp.hovered() {
-        theme::lerp_color(p.primary, p.on_primary, 0.08)
+        theme::lerp_color(p.primary_container, p.on_primary_container, 0.08)
     } else {
-        p.primary
+        p.primary_container
     };
     let painter = ui.painter();
-    painter.rect_filled(rect, egui::Rounding::same(10.0), fill);
+    painter.rect_filled(rect, egui::Rounding::same(16.0), fill);
     let cy = rect.center().y;
     theme::draw_icon(
         painter,
-        egui::pos2(rect.left() + 22.0, cy),
+        egui::pos2(rect.left() + 24.0, cy),
         theme::icons::ADD,
-        19.0,
-        p.on_primary,
+        20.0,
+        p.on_primary_container,
     );
     painter.text(
-        egui::pos2(rect.left() + 42.0, cy),
+        egui::pos2(rect.left() + 46.0, cy),
         egui::Align2::LEFT_CENTER,
         tr("Новый чат"),
         theme::title_font(14.0),
-        p.on_primary,
+        p.on_primary_container,
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// M3 large headline: eyebrow labelMedium, display 36, supporting body —
+/// без волосяной линии: в Material You разделяют тоном и воздухом.
 fn page_header(ui: &mut egui::Ui, theme: &Theme, overline: &str, title: &str, subtitle: &str) {
     ui.add_space(2.0);
     ui.label(theme.overline(overline));
     ui.add_space(2.0);
     ui.label(theme.display(title, 36.0));
     if !subtitle.is_empty() {
-        ui.add_space(2.0);
+        ui.add_space(4.0);
         ui.label(theme.label(subtitle));
     }
-    ui.add_space(10.0);
-    theme.hairline(ui);
-    ui.add_space(12.0);
+    ui.add_space(18.0);
 }
 
+/// Заголовок группы в навигации: labelMedium M3, без линии.
 fn section_label(ui: &mut egui::Ui, theme: &Theme, text: &str) {
-    ui.add_space(6.0);
-    theme.hairline(ui);
-    ui.add_space(6.0);
-    ui.label(
-        RichText::new(text.to_uppercase())
-            .font(egui::FontId::new(10.0, egui::FontFamily::Monospace))
-            .color(theme.pal.on_surface_variant),
-    );
+    ui.add_space(8.0);
+    ui.label(theme.section(text));
+    ui.add_space(2.0);
 }
 
 #[derive(Clone, Copy)]
@@ -1927,7 +1918,7 @@ impl GuiApp {
             tr("Внешний вид, чат, обучение и пути"),
         );
 
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Внешний вид")));
             ui.horizontal(|ui| {
@@ -1971,14 +1962,15 @@ impl GuiApp {
                 for hex in ["#0e9f6e", "#006fc7", "#7c4dff", "#f57c00", "#d32f2f", "#c2185b"] {
                     let rgb = crate::settings::parse_seed(hex).unwrap_or([0, 0, 0]);
                     let selected = self.seed == rgb;
+                    // Круглые свотчи M3: 32×32, выбранный — с тональным кольцом.
                     let swatch = egui::Button::new("")
                         .fill(egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]))
-                        .rounding(egui::Rounding::same(9.0))
-                        .min_size(egui::vec2(26.0, 26.0))
+                        .rounding(egui::Rounding::same(16.0))
+                        .min_size(egui::vec2(32.0, 32.0))
                         .stroke(if selected {
                             egui::Stroke::new(2.0_f32, p.on_surface)
                         } else {
-                            egui::Stroke::NONE
+                            egui::Stroke::new(1.0_f32, p.outline_variant)
                         });
                     if ui.add(swatch).clicked() {
                         let from = self.theme.pal;
@@ -1988,8 +1980,12 @@ impl GuiApp {
                         dirty = true;
                     }
                 }
+                // Кастомный свотч — такая же круглая пилюля 32×32, как остальные;
+                // по клику открывается M3-диалог выбора цвета.
                 let mut custom = self.seed;
-                if ui.color_edit_button_srgb(&mut custom).changed() {
+                let mut custom_changed = false;
+                color_seed_swatch(ui, &self.theme, &mut custom, &mut custom_changed);
+                if custom_changed {
                     let from = self.theme.pal;
                     self.seed = custom;
                     self.settings.seed = crate::settings::seed_hex(custom);
@@ -2000,7 +1996,7 @@ impl GuiApp {
         });
 
         ui.add_space(10.0);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Чат")));
             ui.horizontal_wrapped(|ui| {
@@ -2053,7 +2049,7 @@ impl GuiApp {
 
         ui.add_space(10.0);
         let mut recheck_env = false;
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Устройство")));
             ui.horizontal(|ui| {
@@ -2120,7 +2116,7 @@ impl GuiApp {
         }
 
         ui.add_space(10.0);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Хаб моделей")));
             text_row(
@@ -2150,7 +2146,7 @@ impl GuiApp {
             });
         });
 
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Обучение по умолчанию")));
             ui.horizontal(|ui| {
@@ -2169,7 +2165,7 @@ impl GuiApp {
         });
 
         ui.add_space(10.0);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Пути")));
             ui.horizontal(|ui| {
@@ -2205,7 +2201,7 @@ impl GuiApp {
         });
 
         ui.add_space(10.0);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             if theme::button(ui, &self.theme, tr("Сбросить настройки"), ButtonKind::Tonal, true).clicked() {
                 self.settings = crate::settings::AppSettings::default();
@@ -2220,7 +2216,7 @@ impl GuiApp {
         });
 
         ui.add_space(10.0);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("О программе")));
             ui.label(self.theme.label(crate::tf!(
@@ -2308,7 +2304,7 @@ impl GuiApp {
         ui.add_space(8.0);
 
         if doc.id == "nvidia-gpu" {
-            self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+            self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 self.ui_gpu_check(ui);
             });
@@ -2464,7 +2460,7 @@ impl GuiApp {
 
     fn ui_preview(&mut self, ui: &mut egui::Ui) {
         let p = self.theme.pal;
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let (status_text, status_color) = match &self.check {
                 CheckState::Done(rep) if rep.errors > 0 => {
@@ -2602,7 +2598,7 @@ impl GuiApp {
             tr("Настройки, проверка под железо и запуск на CPU"),
         );
 
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Своя команда")));
             ui.label(self.theme.label(
@@ -2611,7 +2607,7 @@ impl GuiApp {
             ui.add_space(4.0);
             egui::Frame::none()
                 .fill(p.surface_container_highest)
-                .rounding(egui::Rounding::same(4.0))
+                .rounding(egui::Rounding::same(8.0))
                 .inner_margin(egui::Margin::symmetric(12.0, 8.0))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -2650,7 +2646,7 @@ impl GuiApp {
         });
         ui.add_space(12.0);
 
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Модель и данные")));
             text_row(ui, &self.theme, tr("Модель (папка с safetensors)"), &mut self.form.model, "models/gemma_base");
@@ -2661,7 +2657,7 @@ impl GuiApp {
         });
 
         ui.add_space(12.0);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Метод")));
             ui.horizontal(|ui| {
@@ -2679,7 +2675,7 @@ impl GuiApp {
 
         if self.form.objective != "heretic" {
         ui.add_space(12.0);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Параметры обучения")));
             pair(ui, &self.theme, tr("Эпохи"), &mut self.form.epochs, "1", "Learning rate", &mut self.form.lr, "2e-5");
@@ -2697,7 +2693,7 @@ impl GuiApp {
         });
 
         ui.add_space(12.0);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.label(tr("ТОЧНОСТЬ, ПАМЯТЬ И ЖЕЛЕЗО")));
             ui.horizontal(|ui| {
@@ -2725,7 +2721,7 @@ impl GuiApp {
         });
 
         ui.add_space(12.0);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Данные и режимы")));
             ui.checkbox(&mut self.form.group_by_length, tr("Length grouping — сортировка по длине (меньше padding)"));
@@ -2748,7 +2744,7 @@ impl GuiApp {
         egui::CollapsingHeader::new(tr("Дополнительно (экспертные флаги)"))
             .id_salt("advanced")
             .show(ui, |ui| {
-                self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+                self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     combo_row(ui, &self.theme, tr("Внимание (attn)"), &mut self.form.attn, &["auto", "sdpa", "fa2"]);
                     ui.checkbox(&mut self.form.liger, tr("Liger ядра (Linux+CUDA)"));
@@ -2763,7 +2759,7 @@ impl GuiApp {
 
     fn ui_checks(&mut self, ui: &mut egui::Ui) {
         let p = self.theme.pal;
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(self.theme.section(tr("Проверка под железо")));
@@ -2842,7 +2838,7 @@ impl GuiApp {
         ui.set_max_width(860.0);
         let s = &self.stats;
 
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (label, color) = if self.quitting {
@@ -2852,7 +2848,7 @@ impl GuiApp {
                 } else {
                     (tr("Обучение идёт"), p.primary)
                 };
-                ui.label(RichText::new(label).font(egui::FontId::new(15.0, theme::bold_family())).color(color));
+                ui.label(RichText::new(label).font(egui::FontId::new(15.0, theme::medium_family())).color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let eta = s.eta().map(human_duration).unwrap_or_else(|| "—".into());
                     ui.label(self.theme.label(crate::tf!("осталось {eta}", "{eta} left")));
@@ -2865,7 +2861,7 @@ impl GuiApp {
             } else {
                 crate::tf!("Шаг {}", "Step {}", s.step)
             };
-            ui.label(RichText::new(big).font(egui::FontId::new(32.0, theme::bold_family())).color(p.on_surface));
+            ui.label(RichText::new(big).font(egui::FontId::new(30.0, theme::medium_family())).color(p.on_surface));
             ui.add_space(6.0);
             theme::progress(ui, &self.theme, s.progress() as f32, 10.0);
             ui.add_space(4.0);
@@ -2895,7 +2891,7 @@ impl GuiApp {
             for (i, (label, value)) in cards.iter().enumerate() {
                 cols[i].set_width(cols[i].available_width());
                 self.theme
-                    .card(p.surface_container_high, 16.0)
+                    .card(p.surface_container_high, 20.0)
                     .inner_margin(egui::Margin::symmetric(14.0, 10.0))
                     .show(&mut cols[i], |ui| {
                         ui.set_width(ui.available_width());
@@ -2913,11 +2909,11 @@ impl GuiApp {
         let p = self.theme.pal;
         ui.set_max_width(860.0);
         let code = self.exit_code.unwrap_or(-1);
-        self.theme.card(p.surface_container_low, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
                 RichText::new(if code == 0 { tr("Готово") } else { tr("Остановлено") })
-                    .font(egui::FontId::new(28.0, theme::bold_family()))
+                    .font(egui::FontId::new(26.0, theme::medium_family()))
                     .color(if code == 0 { p.primary } else { p.error }),
             );
             ui.add_space(4.0);
@@ -2933,7 +2929,7 @@ impl GuiApp {
 
     fn ui_log(&mut self, ui: &mut egui::Ui, height: f32) {
         let p = self.theme.pal;
-        self.theme.card(p.surface_container_lowest, 12.0).show(ui, |ui| {
+        self.theme.card(p.surface_container_lowest, 16.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(self.theme.label(tr("Журнал")));
@@ -2970,25 +2966,93 @@ impl GuiApp {
 }
 
 /// M3 filled text field: тональный контейнер + скругление 16.
+/// Круглый свотч «Свой цвет»: по клику открывает отдельное окно с палитрой.
+fn color_seed_swatch(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    seed: &mut [u8; 3],
+    changed: &mut bool,
+) {
+    let p = theme.pal;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::click());
+    let color = egui::Color32::from_rgb(seed[0], seed[1], seed[2]);
+    if resp.hovered() {
+        ui.painter()
+            .circle_filled(rect.center(), 17.0, p.surface_container_highest);
+    }
+    ui.painter().circle_filled(rect.center(), 15.0, color);
+    ui.painter().circle_stroke(
+        rect.center(),
+        15.0,
+        egui::Stroke::new(1.0_f32, p.outline_variant),
+    );
+    let resp = resp.on_hover_text(tr("Свой цвет"));
+
+    let state = egui::Id::new("lf_seed_picker_open");
+    let mut open = ui
+        .memory(|m| m.data.get_temp::<bool>(state).unwrap_or(false));
+    if resp.clicked() {
+        open = !open;
+        ui.memory_mut(|m| m.data.insert_temp(state, open));
+    }
+    if !open {
+        return;
+    }
+    let mut wopen = true;
+    egui::Window::new(tr("Свой цвет"))
+        .id(egui::Id::new("lf_seed_picker_window"))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .open(&mut wopen)
+        .show(ui.ctx(), |ui| {
+            let mut rgb = egui::Color32::from_rgb(seed[0], seed[1], seed[2]);
+            if egui::color_picker::color_picker_color32(
+                ui,
+                &mut rgb,
+                egui::color_picker::Alpha::Opaque,
+            ) {
+                let next = [rgb.r(), rgb.g(), rgb.b()];
+                if next != *seed {
+                    *seed = next;
+                    *changed = true;
+                }
+            }
+        });
+    if !wopen {
+        ui.memory_mut(|m| m.data.insert_temp(state, false));
+    }
+}
+
+/// M3 filled text field: тональная подложка surface_container_highest,
+/// скруглённые верхние углы 8 и нижний индикатор, который становится
+/// primary при фокусе.
 fn text_field(ui: &mut egui::Ui, theme: &Theme, value: &mut String, hint: &str, width: Option<f32>) {
     let p = theme.pal;
-    let mut edit = egui::TextEdit::singleline(value)
-        .frame(false)
-        .text_color(p.on_surface)
-        .margin(egui::Margin::symmetric(0.0, 7.0))
-        .hint_text(RichText::new(hint).color(p.on_surface_variant));
-    edit = match width {
-        None => edit.desired_width(f32::INFINITY),
-        Some(w) => edit.desired_width(w),
-    };
-    let resp = ui.add(edit);
-    let color = if resp.has_focus() { p.primary } else { p.outline_variant };
+    let w = width.unwrap_or(ui.available_width());
+    let frame = egui::Frame::none()
+        .fill(p.surface_container_highest)
+        .rounding(egui::Rounding { nw: 8.0, ne: 8.0, sw: 0.0, se: 0.0 })
+        .inner_margin(egui::Margin::symmetric(12.0, 6.0));
+    let out = frame.show(ui, |ui| {
+        ui.set_width((w - 24.0).max(24.0));
+        ui.add(
+            egui::TextEdit::singleline(value)
+                .frame(false)
+                .text_color(p.on_surface)
+                .margin(egui::Margin::symmetric(0.0, 4.0))
+                .hint_text(RichText::new(hint).color(p.on_surface_variant))
+                .desired_width(f32::INFINITY),
+        )
+    });
+    let rect = out.response.rect;
+    let focused = out.inner.has_focus();
     ui.painter().line_segment(
-        [
-            egui::pos2(resp.rect.left(), resp.rect.bottom() + 3.0),
-            egui::pos2(resp.rect.right(), resp.rect.bottom() + 3.0),
-        ],
-        egui::Stroke::new(1.0_f32, color),
+        [rect.left_bottom(), rect.right_bottom()],
+        egui::Stroke::new(
+            if focused { 2.0_f32 } else { 1.0_f32 },
+            if focused { p.primary } else { p.outline },
+        ),
     );
 }
 
@@ -3021,17 +3085,30 @@ fn pair(
     });
 }
 
+/// M3 filled dropdown: тот же тональный контейнер, что и у text_field.
 fn combo_row(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &mut String, options: &[&str]) {
     ui.label(theme.label(label));
     let p = theme.pal;
     let resp = ui
         .scope(|ui| {
             let v = &mut ui.visuals_mut().widgets;
-            v.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
-            v.inactive.bg_fill = egui::Color32::TRANSPARENT;
-            v.hovered.weak_bg_fill = p.surface_container_high;
+            v.inactive.weak_bg_fill = p.surface_container_highest;
+            v.inactive.bg_fill = p.surface_container_highest;
+            v.inactive.rounding = egui::Rounding {
+                nw: 8.0,
+                ne: 8.0,
+                sw: 0.0,
+                se: 0.0,
+            };
+            v.hovered.weak_bg_fill = p.surface_container_highest;
+            v.hovered.rounding = egui::Rounding {
+                nw: 8.0,
+                ne: 8.0,
+                sw: 0.0,
+                se: 0.0,
+            };
             egui::ComboBox::from_id_salt(label)
-                .selected_text(value.clone())
+                .selected_text(RichText::new(value.clone()).color(p.on_surface))
                 .width(ui.available_width())
                 .show_ui(ui, |ui| {
                     for opt in options {
@@ -3042,11 +3119,8 @@ fn combo_row(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &mut String, 
         })
         .inner;
     ui.painter().line_segment(
-        [
-            egui::pos2(resp.rect.left(), resp.rect.bottom() + 3.0),
-            egui::pos2(resp.rect.right(), resp.rect.bottom() + 3.0),
-        ],
-        egui::Stroke::new(1.0_f32, p.outline_variant),
+        [resp.rect.left_bottom(), resp.rect.right_bottom()],
+        egui::Stroke::new(1.0_f32, p.outline),
     );
     ui.add_space(6.0);
 }

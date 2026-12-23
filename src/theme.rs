@@ -18,6 +18,8 @@ pub struct Palette {
     pub on_secondary: Color32,
     pub secondary_container: Color32,
     pub on_secondary_container: Color32,
+    pub tertiary: Color32,
+    pub on_tertiary: Color32,
     pub tertiary_container: Color32,
     pub on_tertiary_container: Color32,
     pub error: Color32,
@@ -25,6 +27,8 @@ pub struct Palette {
     pub error_container: Color32,
     pub on_error_container: Color32,
     pub surface: Color32,
+    pub surface_dim: Color32,
+    pub surface_bright: Color32,
     pub surface_container_lowest: Color32,
     pub surface_container_low: Color32,
     pub surface_container: Color32,
@@ -36,7 +40,19 @@ pub struct Palette {
     pub outline_variant: Color32,
     pub inverse_surface: Color32,
     pub inverse_on_surface: Color32,
+    pub inverse_primary: Color32,
+    pub surface_tint: Color32,
+    pub scrim: Color32,
 }
+
+/// Радиусы M3. Кнопки, чипы и навигация — пилюли, карточки — 16–24,
+/// диалоги — 28: это главный признак Material You в формах.
+pub const R_SMALL: f32 = 8.0;
+pub const R_MEDIUM: f32 = 12.0;
+pub const R_LARGE: f32 = 16.0;
+pub const R_DIALOG: f32 = 28.0;
+/// Полностью скруглённая сторона: egui сам обрежет радиус до половины высоты.
+pub const R_FULL: f32 = 999.0;
 
 /// Material Symbols Rounded: коды глифов для интерфейсных иконок.
 pub mod icons {
@@ -121,6 +137,8 @@ pub fn lerp_palette(a: &Palette, b: &Palette, t: f32) -> Palette {
         on_secondary: c!(on_secondary),
         secondary_container: c!(secondary_container),
         on_secondary_container: c!(on_secondary_container),
+        tertiary: c!(tertiary),
+        on_tertiary: c!(on_tertiary),
         tertiary_container: c!(tertiary_container),
         on_tertiary_container: c!(on_tertiary_container),
         error: c!(error),
@@ -128,6 +146,8 @@ pub fn lerp_palette(a: &Palette, b: &Palette, t: f32) -> Palette {
         error_container: c!(error_container),
         on_error_container: c!(on_error_container),
         surface: c!(surface),
+        surface_dim: c!(surface_dim),
+        surface_bright: c!(surface_bright),
         surface_container_lowest: c!(surface_container_lowest),
         surface_container_low: c!(surface_container_low),
         surface_container: c!(surface_container),
@@ -139,6 +159,9 @@ pub fn lerp_palette(a: &Palette, b: &Palette, t: f32) -> Palette {
         outline_variant: c!(outline_variant),
         inverse_surface: c!(inverse_surface),
         inverse_on_surface: c!(inverse_on_surface),
+        inverse_primary: c!(inverse_primary),
+        surface_tint: c!(surface_tint),
+        scrim: c!(scrim),
     }
 }
 
@@ -208,8 +231,25 @@ impl Theme {
         let v = &mut style.visuals;
         v.dark_mode = self.dark;
         v.override_text_color = Some(p.on_surface);
+        // M3: контент лежит на surface, тональные контейнеры — на поверхности
+        // с шагом тона 4–6. Окна и меню — поверхность container-high.
         v.panel_fill = p.surface;
-        v.window_fill = p.surface;
+        v.window_fill = p.surface_container_high;
+        v.window_stroke = Stroke::NONE;
+        v.window_rounding = Rounding::same(R_DIALOG);
+        v.window_shadow = egui::epaint::Shadow {
+            offset: egui::vec2(0.0, 8.0),
+            blur: 28.0,
+            spread: 0.0,
+            color: Color32::from_black_alpha(if self.dark { 110 } else { 42 }),
+        };
+        v.popup_shadow = egui::epaint::Shadow {
+            offset: egui::vec2(0.0, 4.0),
+            blur: 16.0,
+            spread: 0.0,
+            color: Color32::from_black_alpha(if self.dark { 90 } else { 32 }),
+        };
+        v.menu_rounding = Rounding::same(R_MEDIUM);
         v.extreme_bg_color = p.surface_container_highest;
         v.faint_bg_color = p.surface_container;
         v.selection.bg_fill = p.primary_container;
@@ -217,28 +257,34 @@ impl Theme {
         v.hyperlink_color = p.primary;
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.on_surface_variant);
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.outline_variant);
-        v.widgets.noninteractive.rounding = Rounding::same(12.0);
+        v.widgets.noninteractive.rounding = Rounding::same(R_LARGE);
         v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
         v.widgets.inactive.bg_fill = p.surface_container_high;
         v.widgets.inactive.weak_bg_fill = p.surface_container_high;
-        v.widgets.inactive.rounding = Rounding::same(4.0);
+        v.widgets.inactive.bg_stroke = Stroke::NONE;
+        v.widgets.inactive.rounding = Rounding::same(R_SMALL);
         v.widgets.inactive.expansion = 0.0;
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
         v.widgets.hovered.bg_fill = p.surface_container_highest;
         v.widgets.hovered.weak_bg_fill = p.surface_container_highest;
-        v.widgets.hovered.rounding = Rounding::same(4.0);
+        v.widgets.hovered.bg_stroke = Stroke::NONE;
+        v.widgets.hovered.rounding = Rounding::same(R_SMALL);
         v.widgets.hovered.expansion = 0.0;
-        v.widgets.active.bg_fill = p.primary_container;
-        v.widgets.active.weak_bg_fill = p.primary_container;
-        v.widgets.active.rounding = Rounding::same(4.0);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.on_secondary_container);
+        v.widgets.active.bg_fill = p.secondary_container;
+        v.widgets.active.weak_bg_fill = p.secondary_container;
+        v.widgets.active.bg_stroke = Stroke::NONE;
+        v.widgets.active.rounding = Rounding::same(R_SMALL);
         v.widgets.active.expansion = 0.0;
         v.widgets.open.bg_fill = p.surface_container_highest;
-        v.widgets.open.rounding = Rounding::same(4.0);
+        v.widgets.open.weak_bg_fill = p.surface_container_highest;
+        v.widgets.open.rounding = Rounding::same(R_SMALL);
 
         // Сетка M3: 4dp-шаг, компактные контролы 40dp.
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        style.spacing.button_padding = egui::vec2(16.0, 8.0);
+        style.spacing.button_padding = egui::vec2(24.0, 10.0);
         style.spacing.interact_size.y = 40.0;
-        style.spacing.menu_margin = egui::Margin::same(6.0);
+        style.spacing.menu_margin = egui::Margin::same(8.0);
         style.spacing.scroll.bar_width = 8.0;
         style.spacing.scroll.floating = true;
         style.spacing.scroll.floating_width = 5.0;
@@ -247,9 +293,9 @@ impl Theme {
         style.text_styles = [
             (
                 TextStyle::Heading,
-                FontId::new(24.0, medium_family()),
+                FontId::new(22.0, medium_family()),
             ),
-            (TextStyle::Body, FontId::new(14.5, FontFamily::Proportional)),
+            (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
             (TextStyle::Button, FontId::new(14.0, medium_family())),
             (TextStyle::Small, FontId::new(12.0, FontFamily::Proportional)),
             (TextStyle::Monospace, FontId::new(12.5, FontFamily::Monospace)),
@@ -258,18 +304,20 @@ impl Theme {
         ctx.set_style(style);
     }
 
-    /// Плоская тональная секция: без «пластиковой» обводки, радиус 8.
-    pub fn card(&self, fill: Color32, _radius: f32) -> egui::Frame {
+    /// Тональная карточка M3: radius по умолчанию 12, но вызывающий может
+    /// задать 16/24 — форма карточек в Material You варьируется по смыслу.
+    pub fn card(&self, fill: Color32, radius: f32) -> egui::Frame {
         egui::Frame::none()
             .fill(fill)
-            .rounding(Rounding::same(8.0))
-            .inner_margin(egui::Margin::symmetric(20.0, 16.0))
+            .rounding(Rounding::same(if radius > 0.0 { radius } else { R_MEDIUM }))
+            .inner_margin(egui::Margin::symmetric(20.0, 18.0))
     }
 
-    /// Надзаголовок: моно, капс, акцентный цвет.
+    /// Надзаголовок M3 (labelMedium): Roboto Medium, primary, без капса —
+    /// в Material You eyebrow-строки дружелюбные, а не редакционные.
     pub fn overline(&self, text: impl Into<String>) -> RichText {
-        RichText::new(text.into().to_uppercase())
-            .font(FontId::new(10.5, FontFamily::Monospace))
+        RichText::new(text)
+            .font(FontId::new(12.0, medium_family()))
             .color(self.pal.primary)
     }
 
@@ -297,19 +345,20 @@ impl Theme {
     }
 
     pub fn label(&self, text: impl Into<String>) -> RichText {
-        RichText::new(text).color(self.pal.on_surface_variant).size(13.0)
+        RichText::new(text).color(self.pal.on_surface_variant).size(14.0)
     }
 
-    /// Заголовок секции внутри карточки: моно-капс, тише основного текста.
+    /// Заголовок секции внутри карточки: titleSmall M3 — Roboto Medium 14.
     pub fn section(&self, text: impl Into<String>) -> RichText {
-        RichText::new(text.into().to_uppercase())
-            .font(FontId::new(10.5, FontFamily::Monospace))
+        RichText::new(text)
+            .font(FontId::new(14.0, medium_family()))
             .color(self.pal.on_surface_variant)
     }
 
+    /// Крупное метрическое значение: headlineSmall M3 в Roboto Medium.
     pub fn value(&self, text: impl Into<String>) -> RichText {
         RichText::new(text)
-            .font(FontId::new(22.0, bold_family()))
+            .font(FontId::new(24.0, medium_family()))
             .color(self.pal.on_surface)
     }
 }
@@ -323,137 +372,196 @@ pub enum ButtonKind {
     Danger,
 }
 
-/// Кнопка в стиле M3: пилюля, три уровня тональности.
+/// Полупрозрачный цвет для state-layer M3 (наведение/нажатие).
+fn layer(c: Color32, alpha: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (c.a() as f32 * alpha).round() as u8)
+}
+
+/// Кнопка Material You: пилюля высотой 40, Roboto Medium 14, state-layer
+/// при наведении и нажатии. Filled — primary, Tonal — secondary_container,
+/// Outlined/Text — без фона, Danger — error.
 pub fn button(ui: &mut Ui, theme: &Theme, text: &str, kind: ButtonKind, enabled: bool) -> egui::Response {
     let p = &theme.pal;
-    let (fill, fg, stroke) = match kind {
-        ButtonKind::Filled => (p.primary, p.on_primary, Stroke::NONE),
-        ButtonKind::Tonal => (p.secondary_container, p.on_secondary_container, Stroke::NONE),
-        ButtonKind::Outlined => (Color32::TRANSPARENT, p.primary, Stroke::new(1.0_f32, p.outline)),
-        ButtonKind::Text => (Color32::TRANSPARENT, p.primary, Stroke::NONE),
-        ButtonKind::Danger => (p.error, p.on_error, Stroke::NONE),
+    let font = FontId::new(14.0, medium_family());
+    let fg = if enabled {
+        match kind {
+            ButtonKind::Filled => p.on_primary,
+            ButtonKind::Tonal => p.on_secondary_container,
+            ButtonKind::Outlined | ButtonKind::Text => p.primary,
+            ButtonKind::Danger => p.on_error,
+        }
+    } else {
+        layer(p.on_surface_variant, 0.62)
     };
-    let fg = if enabled { fg } else { p.on_surface_variant };
-    // У текстовой/контурной кнопки в disabled-состоянии фона быть не должно.
-    let fill = if enabled {
-        fill
+    let base = if enabled {
+        match kind {
+            ButtonKind::Filled => p.primary,
+            ButtonKind::Tonal => p.secondary_container,
+            ButtonKind::Danger => p.error,
+            ButtonKind::Outlined | ButtonKind::Text => Color32::TRANSPARENT,
+        }
     } else {
         match kind {
             ButtonKind::Filled | ButtonKind::Tonal | ButtonKind::Danger => {
-                p.surface_container_high
+                p.surface_container_highest
             }
             ButtonKind::Outlined | ButtonKind::Text => Color32::TRANSPARENT,
         }
     };
-    let stroke = if enabled {
-        stroke
+    let stroke = if !enabled {
+        if matches!(kind, ButtonKind::Outlined) {
+            Stroke::new(1.0_f32, layer(p.outline_variant, 0.7))
+        } else {
+            Stroke::NONE
+        }
     } else if matches!(kind, ButtonKind::Outlined) {
-        Stroke::new(1.0_f32, p.outline_variant)
+        Stroke::new(1.0_f32, p.outline)
     } else {
         Stroke::NONE
     };
-    let mut button = egui::Button::new(
-        RichText::new(text)
-            .color(fg)
-            .font(FontId::new(14.0, medium_family())),
-    )
-    .fill(fill)
-    .stroke(stroke)
-    .rounding(Rounding::same(match kind {
-        ButtonKind::Filled | ButtonKind::Danger | ButtonKind::Tonal => 10.0,
-        ButtonKind::Outlined => 4.0,
-        ButtonKind::Text => 0.0,
-    }))
-    .min_size(egui::vec2(0.0, 40.0));
-    if !enabled {
-        button = button.sense(egui::Sense::hover());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font, fg);
+    let size = egui::vec2((galley.size().x + 48.0).max(64.0), 40.0);
+    let (rect, resp) = ui.allocate_exact_size(
+        size,
+        if enabled { egui::Sense::click() } else { egui::Sense::hover() },
+    );
+    let hovered = enabled && resp.hovered();
+    let pressed = enabled && resp.is_pointer_button_down_on();
+    let fill = match kind {
+        ButtonKind::Filled | ButtonKind::Tonal | ButtonKind::Danger if enabled => {
+            if pressed {
+                lerp_color(base, p.on_surface, 0.14)
+            } else if hovered {
+                lerp_color(base, p.on_surface, 0.08)
+            } else {
+                base
+            }
+        }
+        _ => base,
+    };
+    let rounding = Rounding::same(size.y / 2.0);
+    let painter = ui.painter();
+    if fill.a() > 0 {
+        painter.rect_filled(rect, rounding, fill);
     }
-    ui.add(button)
+    // State-layer для прозрачных кнопок (Outlined/Text).
+    if matches!(kind, ButtonKind::Outlined | ButtonKind::Text) && enabled {
+        if pressed {
+            painter.rect_filled(rect, rounding, layer(p.primary, 0.12));
+        } else if hovered {
+            painter.rect_filled(rect, rounding, layer(p.primary, 0.08));
+        }
+    }
+    if stroke != Stroke::NONE {
+        painter.rect_stroke(rect, rounding, stroke);
+    }
+    painter.galley(rect.center() - galley.size() * 0.5, galley, fg);
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
 }
 
-/// M3 segmented button: один контейнер, выбранный сегмент — tonal.
+/// M3 segmented button: контурная пилюля, выбранный сегмент —
+/// secondary_container с on_secondary_container, остальные — прозрачные.
 pub fn segmented(ui: &mut Ui, theme: &Theme, options: &[&str], selected: &str) -> Option<String> {
     let p = &theme.pal;
     let mut clicked = None;
     egui::Frame::none()
-        .fill(p.surface_container_high)
-        .rounding(Rounding::same(6.0))
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::new(1.0_f32, p.outline_variant))
+        .rounding(Rounding::same(R_FULL))
         .inner_margin(egui::Margin::same(3.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().item_spacing.x = 2.0;
                 for opt in options {
                     let is_sel = *opt == selected;
-                    let (fill, fg) = if is_sel {
-                        (p.surface_container_lowest, p.on_surface)
+                    let fg = if is_sel {
+                        p.on_secondary_container
                     } else {
-                        (Color32::TRANSPARENT, p.on_surface_variant)
+                        p.on_surface
                     };
-                    let resp = ui.add(
-                        egui::Button::new(
-                            RichText::new(*opt)
-                                .color(fg)
-                                .font(FontId::new(14.0, medium_family())),
-                        )
-                        .fill(fill)
-                        .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(4.0))
-                        .min_size(egui::vec2(0.0, 32.0)),
+                    let font = FontId::new(14.0, medium_family());
+                    let galley = ui
+                        .painter()
+                        .layout_no_wrap((*opt).to_string(), font, fg);
+                    let (rect, resp) = ui.allocate_exact_size(
+                        egui::vec2(galley.size().x + 32.0, 34.0),
+                        egui::Sense::click(),
                     );
+                    let fill = if is_sel {
+                        p.secondary_container
+                    } else if resp.hovered() {
+                        layer(p.on_surface, 0.08)
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    if fill.a() > 0 {
+                        ui.painter()
+                            .rect_filled(rect, Rounding::same(rect.height() / 2.0), fill);
+                    }
+                    ui.painter()
+                        .galley(rect.center() - galley.size() * 0.5, galley, fg);
                     if resp.clicked() {
                         clicked = Some((*opt).to_string());
                     }
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 }
             });
         });
     clicked
 }
 
-/// M3 switch: дорожка 40×22, бегунок 16; клик по подписи тоже переключает.
+/// M3 switch: дорожка 52×32, бегунок 16 (выкл) / 24 (вкл); клик по подписи
+/// тоже переключает. Цвета — primary и surface_container_highest + outline.
 pub fn switch(ui: &mut Ui, theme: &Theme, on: &mut bool, label: &str) -> bool {
     let p = &theme.pal;
-    let font = FontId::new(13.0, medium_family());
-    let text_w = label.chars().count() as f32 * 7.4;
+    let font = FontId::new(14.0, medium_family());
+    let text_w = ui
+        .fonts(|f| f.layout_no_wrap(label.to_string(), font.clone(), p.on_surface).size().x);
     let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(40.0 + 8.0 + text_w, 28.0),
+        egui::vec2(52.0 + 10.0 + text_w, 32.0),
         egui::Sense::click(),
     );
     let track = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + 20.0, rect.center().y),
-        egui::vec2(40.0, 22.0),
+        egui::pos2(rect.left() + 26.0, rect.center().y),
+        egui::vec2(52.0, 32.0),
     );
+    let track_round = Rounding::same(16.0);
     let fill = if *on {
-        if resp.hovered() {
-            lerp_color(p.primary, p.on_primary, 0.08)
+        if resp.is_pointer_button_down_on() {
+            lerp_color(p.primary, p.on_surface, 0.12)
+        } else if resp.hovered() {
+            lerp_color(p.primary, p.on_surface, 0.08)
         } else {
             p.primary
         }
     } else if resp.hovered() {
-        p.surface_container_highest
+        lerp_color(p.surface_container_highest, p.on_surface, 0.08)
     } else {
-        p.surface_container_high
+        p.surface_container_highest
     };
     let painter = ui.painter();
-    painter.rect_filled(track, Rounding::same(11.0), fill);
+    painter.rect_filled(track, track_round, fill);
     if !*on {
-        painter.rect_stroke(
-            track,
-            Rounding::same(11.0),
-            Stroke::new(1.0_f32, p.outline),
-        );
+        painter.rect_stroke(track, track_round, Stroke::new(1.5_f32, p.outline));
     }
     let thumb_x = if *on {
-        track.right() - 11.0
+        track.right() - 16.0
     } else {
-        track.left() + 11.0
+        track.left() + 16.0
     };
     painter.circle_filled(
         egui::pos2(thumb_x, track.center().y),
-        8.0,
+        if *on { 12.0 } else { 8.0 },
         if *on { p.on_primary } else { p.outline },
     );
     painter.text(
-        egui::pos2(rect.left() + 48.0, rect.center().y),
+        egui::pos2(rect.left() + 62.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
         font,
@@ -466,28 +574,28 @@ pub fn switch(ui: &mut Ui, theme: &Theme, on: &mut bool, label: &str) -> bool {
     clicked
 }
 
-/// Чип с иконкой слева (например, счётчик скачиваний).
+/// Чип с иконкой слева (M3 assist chip): радиус 8, высота 28.
 pub fn icon_chip(ui: &mut Ui, theme: &Theme, code: char, text: &str) {
     egui::Frame::none()
         .fill(theme.pal.surface_container_high)
-        .rounding(Rounding::same(4.0))
-        .inner_margin(egui::Margin::symmetric(6.0, 2.0))
+        .rounding(Rounding::same(R_SMALL))
+        .inner_margin(egui::Margin::symmetric(10.0, 4.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.spacing_mut().item_spacing.x = 6.0;
                 let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(11.0, 11.0), egui::Sense::hover());
+                    ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::hover());
                 draw_icon(
                     ui.painter(),
                     rect.center(),
                     code,
-                    11.0,
+                    13.0,
                     theme.pal.on_surface_variant,
                 );
                 ui.add(
                     egui::Label::new(
                         RichText::new(text)
-                            .size(11.5)
+                            .size(12.0)
                             .color(theme.pal.on_surface_variant),
                     )
                     .wrap_mode(egui::TextWrapMode::Extend),
@@ -496,18 +604,18 @@ pub fn icon_chip(ui: &mut Ui, theme: &Theme, code: char, text: &str) {
         });
 }
 
-/// Цветной тег в духе Hugging Face: тонированный фон + подпись.
+/// Цветной тег в духе Hugging Face: тонированный фон + подпись, радиус 8.
 pub fn tag_chip(ui: &mut Ui, theme: &Theme, text: &str, color: Color32) {
     let fill = lerp_color(theme.pal.surface_container_high, color, 0.20);
     egui::Frame::none()
         .fill(fill)
-        .rounding(Rounding::same(4.0))
-        .inner_margin(egui::Margin::symmetric(4.0, 1.0))
+        .rounding(Rounding::same(R_SMALL))
+        .inner_margin(egui::Margin::symmetric(8.0, 3.0))
         .show(ui, |ui| {
             ui.add(
                 egui::Label::new(
                     RichText::new(text)
-                        .size(10.0)
+                        .size(11.0)
                         .color(lerp_color(color, theme.pal.on_surface, 0.18)),
                 )
                 .wrap_mode(egui::TextWrapMode::Extend),
@@ -515,14 +623,15 @@ pub fn tag_chip(ui: &mut Ui, theme: &Theme, text: &str, color: Color32) {
         });
 }
 
-/// M3 линейный индикатор прогресса с закруглёнными концами.
+/// M3 линейный индикатор прогресса: тональная дорожка secondary_container
+/// и primary-заполнение с закруглёнными концами.
 pub fn progress(ui: &mut Ui, theme: &Theme, ratio: f32, height: f32) {
     let p = &theme.pal;
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let radius = height / 2.0;
     let painter = ui.painter();
-    painter.rect_filled(rect, Rounding::same(radius), p.surface_container_highest);
+    painter.rect_filled(rect, Rounding::same(radius), p.secondary_container);
     let ratio = ratio.clamp(0.0, 1.0);
     if ratio > 0.0 {
         let filled = egui::Rect::from_min_size(
@@ -533,16 +642,16 @@ pub fn progress(ui: &mut Ui, theme: &Theme, ratio: f32, height: f32) {
     }
 }
 
-/// Маленький чип (M3 assist chip): радиус 8, контур outline_variant.
+/// Маленький чип (M3 assist chip): радиус 8, height 28, tonal fill.
 pub fn chip(ui: &mut Ui, theme: &Theme, text: &str) {
     egui::Frame::none()
         .fill(theme.pal.surface_container_high)
-        .rounding(Rounding::same(4.0))
-        .inner_margin(egui::Margin::symmetric(6.0, 2.0))
+        .rounding(Rounding::same(R_SMALL))
+        .inner_margin(egui::Margin::symmetric(12.0, 5.0))
         .show(ui, |ui| {
             ui.add(
                 egui::Label::new(
-                    RichText::new(text).size(11.0).color(theme.pal.on_surface_variant),
+                    RichText::new(text).size(12.0).color(theme.pal.on_surface_variant),
                 )
                 .wrap_mode(egui::TextWrapMode::Extend),
             );

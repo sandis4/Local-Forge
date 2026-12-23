@@ -108,6 +108,8 @@ pub fn scheme(seed: [u8; 3], dark: bool) -> Palette {
             on_secondary: tone(secondary, 20.0, 16.0),
             secondary_container: tone(secondary, 30.0, 16.0),
             on_secondary_container: tone(secondary, 90.0, 16.0),
+            tertiary: tone(tertiary, 80.0, 24.0),
+            on_tertiary: tone(tertiary, 20.0, 24.0),
             tertiary_container: tone(tertiary, 30.0, 24.0),
             on_tertiary_container: tone(tertiary, 90.0, 24.0),
             error: tone(error, 80.0, 60.0),
@@ -115,6 +117,8 @@ pub fn scheme(seed: [u8; 3], dark: bool) -> Palette {
             error_container: tone(error, 30.0, 60.0),
             on_error_container: tone(error, 90.0, 60.0),
             surface: tone(neutral, 6.0, 4.0),
+            surface_dim: tone(neutral, 6.0, 4.0),
+            surface_bright: tone(neutral, 24.0, 4.0),
             surface_container_lowest: tone(neutral, 4.0, 4.0),
             surface_container_low: tone(neutral, 10.0, 4.0),
             surface_container: tone(neutral, 12.0, 4.0),
@@ -126,6 +130,9 @@ pub fn scheme(seed: [u8; 3], dark: bool) -> Palette {
             outline_variant: tone(neutral_variant, 30.0, 8.0),
             inverse_surface: tone(neutral, 90.0, 4.0),
             inverse_on_surface: tone(neutral, 20.0, 4.0),
+            inverse_primary: tone(primary, 40.0, 48.0),
+            surface_tint: tone(primary, 80.0, 48.0),
+            scrim: tone(neutral, 0.0, 4.0),
         }
     } else {
         Palette {
@@ -137,13 +144,17 @@ pub fn scheme(seed: [u8; 3], dark: bool) -> Palette {
             on_secondary: tone(secondary, 100.0, 16.0),
             secondary_container: tone(secondary, 90.0, 16.0),
             on_secondary_container: tone(secondary, 10.0, 16.0),
+            tertiary: tone(tertiary, 40.0, 24.0),
+            on_tertiary: tone(tertiary, 100.0, 24.0),
             tertiary_container: tone(tertiary, 90.0, 24.0),
             on_tertiary_container: tone(tertiary, 10.0, 24.0),
             error: tone(error, 40.0, 60.0),
             on_error: tone(error, 100.0, 60.0),
             error_container: tone(error, 90.0, 60.0),
             on_error_container: tone(error, 10.0, 60.0),
-            surface: tone(neutral, 99.0, 4.0),
+            surface: tone(neutral, 98.0, 4.0),
+            surface_dim: tone(neutral, 87.0, 4.0),
+            surface_bright: tone(neutral, 98.0, 4.0),
             surface_container_lowest: tone(neutral, 100.0, 4.0),
             surface_container_low: tone(neutral, 96.0, 4.0),
             surface_container: tone(neutral, 94.0, 4.0),
@@ -155,6 +166,9 @@ pub fn scheme(seed: [u8; 3], dark: bool) -> Palette {
             outline_variant: tone(neutral_variant, 80.0, 8.0),
             inverse_surface: tone(neutral, 20.0, 4.0),
             inverse_on_surface: tone(neutral, 95.0, 4.0),
+            inverse_primary: tone(primary, 80.0, 48.0),
+            surface_tint: tone(primary, 40.0, 48.0),
+            scrim: tone(neutral, 0.0, 4.0),
         }
     }
 }
@@ -174,5 +188,12 @@ mod tests {
         assert!(lum(dark.surface) < lum(dark.on_surface));
         // разные seed дают разные схемы
         assert_ne!(scheme([200, 40, 40], false).primary, scheme([40, 40, 200], false).primary);
+        // роли M3: tertiary отличается от primary, surface_dim темнее surface_bright
+        assert_ne!(light.tertiary, light.primary);
+        assert_ne!(dark.tertiary, dark.primary);
+        assert!(lum(light.surface_bright) > lum(light.surface_dim));
+        assert!(lum(dark.surface_bright) > lum(dark.surface_dim));
+        // inverse-роли развернуты относительно basic-ролей
+        assert!(lum(light.inverse_surface) < lum(light.surface));
     }
 }

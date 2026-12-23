@@ -737,8 +737,6 @@ impl Downloads {
                 theme::chip(ui, theme, &format!("CPU {}", cpu));
             });
         });
-        ui.add_space(6.0);
-        theme.hairline(ui);
         ui.add_space(10.0);
 
         ui.horizontal(|ui| {
@@ -846,12 +844,26 @@ impl Downloads {
 
         if !self.profile_open {
         ui.horizontal(|ui| {
-            // M3 search bar: тональная капсула 28dp с лупой.
-            let bar_w = (ui.available_width() - 104.0).max(200.0);
+            // M3 search bar: тональная капсула с радиусом 28 и лупой.
+            // Ширину считаем от фактической ширины кнопки «Найти», иначе
+            // пилюля вылезает за правый край окна.
+            let find_w = (ui
+                .fonts(|f| {
+                    f.layout_no_wrap(
+                        tr("Найти").to_string(),
+                        egui::FontId::new(14.0, theme::medium_family()),
+                        p.on_primary,
+                    )
+                    .size()
+                    .x
+                })
+                + 48.0)
+                .max(64.0);
+            let bar_w = (ui.available_width() - find_w - 8.0 - 36.0).max(160.0);
             egui::Frame::none()
                 .fill(p.surface_container_high)
-                .rounding(egui::Rounding::same(4.0))
-                .inner_margin(egui::Margin::symmetric(14.0, 9.0))
+                .rounding(egui::Rounding::same(28.0))
+                .inner_margin(egui::Margin::symmetric(18.0, 10.0))
                 .show(ui, |ui| {
                     ui.set_width(bar_w);
                     ui.horizontal(|ui| {
@@ -1010,30 +1022,20 @@ impl Downloads {
             egui::Sense::click(),
         );
         let fill = if selected {
-            p.surface_container_high
+            p.secondary_container
         } else if resp.hovered() {
-            p.surface_container_low
+            p.surface_container_high
         } else {
             egui::Color32::TRANSPARENT
         };
         let painter = ui.painter().clone();
-        painter.rect_filled(rect, egui::Rounding::same(4.0), fill);
-        if selected {
-            painter.rect_filled(
-                egui::Rect::from_min_size(
-                    egui::pos2(rect.left() + 2.0, rect.center().y - 14.0),
-                    egui::vec2(3.0, 28.0),
-                ),
-                egui::Rounding::ZERO,
-                p.primary,
-            );
-        }
+        painter.rect_filled(rect, egui::Rounding::same(16.0), fill);
         let name = item.id.split('/').nth(1).unwrap_or(&item.id);
         let tile = egui::Rect::from_min_size(
             egui::pos2(rect.left() + 10.0, rect.center().y - 14.0),
             egui::vec2(28.0, 28.0),
         );
-        painter.rect_filled(tile, egui::Rounding::same(8.0), Self::tile_color(&item.id));
+        painter.rect_filled(tile, egui::Rounding::same(12.0), Self::tile_color(&item.id));
         painter.text(
             tile.center(),
             egui::Align2::CENTER_CENTER,
@@ -1383,11 +1385,11 @@ impl Downloads {
         );
         let painter = ui.painter().clone();
         let fill = if resp.hovered() || self.picker_open {
-            p.surface_container_high
+            p.surface_container_highest
         } else {
-            p.surface_container
+            p.surface_container_high
         };
-        painter.rect_filled(rect, egui::Rounding::same(12.0), fill);
+        painter.rect_filled(rect, egui::Rounding::same(23.0), fill);
 
         let center = rect.center();
         painter.circle_stroke(
@@ -1491,7 +1493,7 @@ impl Downloads {
             .show(ctx, |ui| {
                 egui::Frame::none()
                     .fill(p.surface_container_high)
-                    .rounding(egui::Rounding::same(12.0))
+                    .rounding(egui::Rounding::same(20.0))
                     .inner_margin(egui::Margin::same(6.0))
                     .shadow(egui::epaint::Shadow {
                         offset: egui::vec2(0.0, 8.0),
@@ -1513,14 +1515,14 @@ impl Downloads {
                                         egui::Sense::click(),
                                     );
                                     let fill = if i == sel {
-                                        p.surface_container_highest
+                                        p.secondary_container
                                     } else if resp.hovered() {
                                         p.surface_container
                                     } else {
                                         egui::Color32::TRANSPARENT
                                     };
                                     let painter = ui.painter().clone();
-                                    painter.rect_filled(r, egui::Rounding::same(8.0), fill);
+                                    painter.rect_filled(r, egui::Rounding::same(12.0), fill);
                                     painter.text(
                                         egui::pos2(r.left() + 14.0, r.center().y),
                                         egui::Align2::LEFT_CENTER,
@@ -1611,7 +1613,7 @@ impl Downloads {
         hf_user: &str,
     ) {
         let p = theme.pal;
-        theme.card(p.surface_container_lowest, 12.0).show(ui, |ui| {
+        theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let Some(i) = self.selected else {
                 ui.label(theme.label(tr("Выбери модель слева, чтобы увидеть файлы и скачать.")));
@@ -1656,7 +1658,7 @@ impl Downloads {
                         if lresp.hovered() {
                             ui.painter().rect_filled(
                                 lrect,
-                                egui::Rounding::same(4.0),
+                                egui::Rounding::same(8.0),
                                 p.surface_container_high,
                             );
                         }
@@ -1811,7 +1813,7 @@ impl Downloads {
         action: &mut Option<HubAction>,
     ) {
         let p = theme.pal;
-        theme.card(p.surface_container_lowest, 12.0).show(ui, |ui| {
+        theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ScrollArea::vertical()
                 .id_salt("hub_on_device")

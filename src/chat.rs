@@ -967,8 +967,8 @@ impl Chat {
         }
 
         if self.messages.is_empty() {
-            let free = (ui.available_height() - 220.0).max(0.0);
-            ui.add_space((free * 0.16).min(100.0));
+            let free = (ui.available_height() - 250.0).max(0.0);
+            ui.add_space((free * 0.12).min(72.0));
             let hint = match self.status {
                 Status::Unloaded => match self.models.iter().find(|m| m.path == self.model) {
                     Some(m) => {
@@ -990,51 +990,68 @@ impl Chat {
                 Status::Generating => tr("Генерирую…").to_string(),
                 Status::Failed => tr("Не удалось загрузить модель — смотри ошибку выше.").to_string(),
             };
-            // Главный типографический ход: крупный левый блок,
-            // одна акцентная строка, волосяная линия и моно-метаданные.
+            // Material You empty state: тональная плашка, крупный заголовок,
+            // и assist-чипы-подсказки. Клик по чипу подставляет текст в композер.
+            let mut suggestion: Option<&'static str> = None;
             ui.horizontal(|ui| {
-                ui.add_space(28.0);
+                ui.add_space(20.0);
                 ui.vertical(|ui| {
-                    ui.label(theme.overline(tr("Локальный инференс / CPU")));
+                    egui::Frame::none()
+                        .fill(p.primary_container)
+                        .rounding(Rounding::same(8.0))
+                        .inner_margin(egui::Margin::symmetric(12.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(tr("Локальный инференс / CPU"))
+                                    .font(theme::title_font(12.0))
+                                    .color(p.on_primary_container),
+                            );
+                        });
                     ui.add_space(10.0);
                     ui.label(
                         RichText::new("Локальный
 интеллект.")
-                            .font(egui::FontId::new(54.0, egui::FontFamily::Proportional))
+                            .font(egui::FontId::new(50.0, egui::FontFamily::Proportional))
                             .color(p.on_surface),
                     );
                     ui.label(
                         RichText::new(tr("Без облака."))
-                            .font(egui::FontId::new(54.0, egui::FontFamily::Proportional))
+                            .font(egui::FontId::new(50.0, egui::FontFamily::Proportional))
                             .color(p.primary),
                     );
-                    ui.add_space(14.0);
-                    let (line, _) = ui.allocate_exact_size(
-                        egui::vec2(420.0, 1.0),
-                        egui::Sense::hover(),
-                    );
-                    ui.painter().line_segment(
-                        [line.left_center(), line.right_center()],
-                        egui::Stroke::new(1.0_f32, p.outline_variant),
-                    );
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        for s in [
+                            tr("Объясни код"),
+                            tr("Напиши план"),
+                            tr("Переведи текст"),
+                            tr("Придумай идею"),
+                        ] {
+                            if suggestion_chip(ui, theme, s) {
+                                suggestion = Some(s);
+                            }
+                        }
+                    });
                     ui.add_space(10.0);
                     ui.label(
-                        theme.mono(
-                            if self.model.is_empty() {
-                                tr("Модель не выбрана")
-                            } else {
-                                self.model.as_str()
-                            },
-                            11.0,
-                        )
+                        RichText::new(if self.model.is_empty() {
+                            tr("Модель не выбрана")
+                        } else {
+                            self.model.as_str()
+                        })
+                        .font(theme::title_font(12.0))
                         .color(p.on_surface),
                     );
                     ui.add_space(2.0);
-                    ui.label(theme.mono(&hint, 10.5));
+                    ui.label(RichText::new(&hint).size(12.0).color(p.on_surface_variant));
                 });
             });
+            if let Some(s) = suggestion {
+                self.input = s.to_string();
+            }
             // Композер у нижнего края.
-            let rest = (ui.available_height() - 166.0).max(0.0);
+            let rest = (ui.available_height() - 170.0).max(0.0);
             ui.add_space(rest);
         } else {
             let h = (ui.available_height() - 190.0).max(160.0);
@@ -1088,7 +1105,7 @@ impl Chat {
         ui.add_space(4.0);
         egui::Frame::none()
             .fill(p.surface_container_low)
-            .rounding(Rounding::same(12.0))
+            .rounding(Rounding::same(16.0))
             .inner_margin(egui::Margin::symmetric(14.0, 10.0))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -1170,7 +1187,7 @@ impl Chat {
         let p = theme.pal;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            ui.spacing_mut().interact_size.y = 28.0;
+            ui.spacing_mut().interact_size.y = 32.0;
             theme::switch(ui, theme, &mut self.agent, tr("Агент"));
             theme::switch(ui, theme, &mut self.think, "Think");
             theme::switch(ui, theme, &mut self.web, "Web");
@@ -1214,11 +1231,11 @@ impl Chat {
     ) {
         let p = theme.pal;
         let busy = self.is_busy();
-        // M3 search bar: тональная капсула 28dp без обводки.
+        // M3 search bar: тональная капсула с радиусом 28 без обводки.
         egui::Frame::none()
-            .fill(p.surface_container)
-            .rounding(Rounding::same(4.0))
-            .inner_margin(egui::Margin::symmetric(16.0, 10.0))
+            .fill(p.surface_container_high)
+            .rounding(Rounding::same(28.0))
+            .inner_margin(egui::Margin::symmetric(20.0, 12.0))
             .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.add(
@@ -1285,16 +1302,17 @@ impl Chat {
                     } else {
                         (p.surface_container_highest, p.on_surface_variant)
                     };
+                    // M3 FAB: круглая primary-кнопка 44×44.
                     let (rect, resp) =
-                        ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::click());
+                        ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::click());
                     let btn_fill = if resp.hovered() && can {
                         theme::lerp_color(fill, fg, 0.12)
                     } else {
                         fill
                     };
                     ui.painter().rect_filled(
-                        rect.shrink(2.0),
-                        Rounding::same(10.0),
+                        rect,
+                        Rounding::same(22.0),
                         btn_fill,
                     );
                     theme::draw_icon(
@@ -1484,15 +1502,44 @@ impl Drop for Chat {
     }
 }
 
+/// M3 assist chip пустого состояния: контур 1dp, радиус 8, высота 32.
+fn suggestion_chip(ui: &mut egui::Ui, theme: &Theme, text: &str) -> bool {
+    let p = theme.pal;
+    let font = egui::FontId::new(13.0, theme::medium_family());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font, p.on_surface_variant);
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(galley.size().x + 28.0, 32.0),
+        egui::Sense::click(),
+    );
+    let fill = if resp.hovered() {
+        p.surface_container_high
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    let painter = ui.painter();
+    if fill.a() > 0 {
+        painter.rect_filled(rect, Rounding::same(8.0), fill);
+    }
+    painter.rect_stroke(
+        rect,
+        Rounding::same(8.0),
+        egui::Stroke::new(1.0_f32, p.outline_variant),
+    );
+    painter.galley(rect.center() - galley.size() * 0.5, galley, p.on_surface_variant);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 fn small_field(ui: &mut egui::Ui, theme: &Theme, value: &mut String, hint: &str) {
     wide_field(ui, theme, value, hint, 56.0);
 }
 
 fn wide_field(ui: &mut egui::Ui, theme: &Theme, value: &mut String, hint: &str, width: f32) {
     let p = theme.pal;
-    egui::Frame::none()
+    let out = egui::Frame::none()
         .fill(p.surface_container_highest)
-        .rounding(Rounding::same(12.0))
+        .rounding(Rounding { nw: 8.0, ne: 8.0, sw: 0.0, se: 0.0 })
         .inner_margin(egui::Margin::symmetric(10.0, 5.0))
         .show(ui, |ui| {
             ui.add(
@@ -1501,15 +1548,23 @@ fn wide_field(ui: &mut egui::Ui, theme: &Theme, value: &mut String, hint: &str, 
                     .desired_width(width)
                     .text_color(p.on_surface)
                     .hint_text(hint),
-            );
+            )
         });
+    let rect = out.response.rect;
+    ui.painter().line_segment(
+        [rect.left_bottom(), rect.right_bottom()],
+        egui::Stroke::new(
+            if out.inner.has_focus() { 2.0_f32 } else { 1.0_f32 },
+            if out.inner.has_focus() { p.primary } else { p.outline },
+        ),
+    );
 }
 
 fn combo_str(ui: &mut egui::Ui, theme: &Theme, id: &str, value: &mut String, options: &[&str]) {
     let p = theme.pal;
     egui::Frame::none()
         .fill(p.surface_container_highest)
-        .rounding(Rounding::same(12.0))
+        .rounding(Rounding::same(8.0))
         .inner_margin(egui::Margin::symmetric(10.0, 4.0))
         .show(ui, |ui| {
             egui::ComboBox::from_id_salt(id)

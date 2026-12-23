@@ -234,7 +234,12 @@ impl FolderPicker {
                     }
                     let field = egui::Frame::none()
                         .fill(p.surface_container_highest)
-                        .rounding(egui::Rounding::same(4.0))
+                        .rounding(egui::Rounding {
+                            nw: 8.0,
+                            ne: 8.0,
+                            sw: 0.0,
+                            se: 0.0,
+                        })
                         .inner_margin(egui::Margin::symmetric(12.0, 9.0));
                     let resp = field
                         .show(ui, |ui| {
@@ -274,7 +279,7 @@ impl FolderPicker {
                 let list_h = 300.0;
                 egui::Frame::none()
                     .fill(p.surface_container_low)
-                    .rounding(egui::Rounding::same(12.0))
+                    .rounding(egui::Rounding::same(20.0))
                     .inner_margin(egui::Margin::symmetric(6.0, 6.0))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -414,7 +419,7 @@ fn folder_row(
         egui::Color32::TRANSPARENT
     };
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, egui::Rounding::same(10.0), fill);
+    painter.rect_filled(rect, egui::Rounding::same(16.0), fill);
     let fg = if selected {
         p.on_secondary_container
     } else {
