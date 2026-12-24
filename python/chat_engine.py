@@ -1178,6 +1178,74 @@ def _open_llama_log(path, attempt=0):
     return cand, open(cand, "w", encoding="utf-8", errors="replace")
 
 
+def _assign_kill_on_close_job(proc):
+    """Windows: убить llama-server, когда процесс-владелец закроется.
+
+    GUI при выходе/перезагрузке может убить Python-движок по таймауту
+    (например, идёт длинная генерация), и тогда дочерний llama-server
+    остаётся жить: держит модель и лог-файл, а новый запуск получает
+    PermissionError на local_forge_llama.log. Job Object с
+    KILL_ON_JOB_CLOSE закрывает его автоматически, даже при TerminateProcess.
+    На платформах без Job Objects возвращает None.
+    """
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class IoCounters(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in (
+                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+        class ExtendedLimit(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_int64),
+                ("PerJobUserTimeLimit", ctypes.c_int64),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+                ("IoInfo", IoCounters),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+        k32.SetInformationJobObject.restype = wintypes.BOOL
+        k32.SetInformationJobObject.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
+        ]
+        k32.AssignProcessToJobObject.restype = wintypes.BOOL
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = ExtendedLimit()
+        info.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(
+                job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            k32.CloseHandle(job)
+            return None
+        if not k32.AssignProcessToJobObject(job, int(proc._handle)):
+            k32.CloseHandle(job)
+            return None
+        return job
+    except Exception:
+        return None
+
+
 class GgufBackend:
     def __init__(self, model, threads, ctx, kv_type="f16", moe_lazy=False, device="auto",
                  dflash=False, dflash_path="", dory_loops=0, dory_kv_mode=""):
@@ -1544,6 +1612,12 @@ class GgufBackend:
         self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL,
                                      creationflags=no_window)
+        # Job создаём сразу после запуска: сервер должен умереть вместе
+        # с этим процессом, даже если GUI убьёт движок по таймауту.
+        hold = self.__dict__.setdefault("_job_objs", [])
+        job = _assign_kill_on_close_job(self.proc)
+        if job is not None:
+            hold.append(job)
         # Дочерний процесс получил свою копию хэндла; родительский больше
         # не нужен и только мешает повторному открытию файла.
         try:
