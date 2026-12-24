@@ -1,4 +1,4 @@
-﻿# Local Forge 0.3.0-beta.1 — Material You, Dory 2.0, DFlash 2
+# Local Forge 0.3.0-beta.1 — Material You, Dory 2.0, DFlash 2
 
 Первая бета ветки 0.3: новый интерфейс Material You, поддержка
 looped-модели NVIDIA Dory 2.0 с выбором числа циклов, спекулятивное
