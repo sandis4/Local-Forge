@@ -113,6 +113,10 @@ pub struct Chat {
     pub dflash: bool,
     /// Путь к draft GGUF; пусто — ищем рядом автоматически.
     pub dflash_path: String,
+    /// Dory 2.0: число циклов (0 = из метаданных модели, 1..4).
+    pub dory_loops: u8,
+    /// Dory 2.0: режим KV — "" (из модели), "per_loop", "last_loop".
+    pub dory_kv_mode: String,
     pub threads: String,
     pub ctx: String,
     pub max_tokens: String,
@@ -402,6 +406,8 @@ impl Chat {
             adapter: String::new(),
             dflash: false,
             dflash_path: String::new(),
+            dory_loops: 0,
+            dory_kv_mode: String::new(),
             threads: "8".into(),
             ctx: "2048".into(),
             max_tokens: "256".into(),
@@ -589,6 +595,8 @@ impl Chat {
             "moe_lazy": self.moe_lazy,
             "dflash": self.dflash,
             "dflash_path": self.dflash_path,
+            "dory_loops": self.dory_loops,
+            "dory_kv_mode": self.dory_kv_mode,
             "api": {"enabled": self.api_enabled, "port": api_port,
                     "host": if self.api_host.trim().is_empty() { "auto" } else { self.api_host.trim() }},
         });
@@ -1296,6 +1304,8 @@ impl Chat {
             ctx,
             &self.kv_type,
             gpu,
+            self.dory_loops as u32,
+            &self.dory_kv_mode,
         )
     }
 
@@ -1390,6 +1400,20 @@ impl Chat {
         } else {
             std::path::Path::new(&self.workspace).join(path)
         }
+    }
+
+    /// Модель — Dory 2.0 (looped-архитектура): показываем настройку циклов.
+    fn is_dory(&self) -> bool {
+        models::model_info(&self.workspace_path(&self.model))
+            .map(|i| i.dory)
+            .unwrap_or(false)
+    }
+
+    /// Максимум циклов из метаданных (по умолчанию 4, как у NVIDIA).
+    fn dory_max_loops(&self) -> u8 {
+        models::model_info(&self.workspace_path(&self.model))
+            .map(|i| if i.max_loops > 0 { i.max_loops } else { 4 } as u8)
+            .unwrap_or(4)
     }
 
     fn composer(
@@ -1597,6 +1621,58 @@ impl Chat {
                 if self.dflash {
                     ui.label(theme.label(tr(
                         "Спекулятивное декодирование: нужен DFlash/DFlash2 draft GGUF (llama.cpp). Драфт-модель должна подходить целевой — иначе спекуляция не запустится.",
+                    )));
+                }
+                if self.is_dory() {
+                    ui.add_space(6.0);
+                    ui.label(theme.section("Dory 2.0"));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(theme.label(tr("Циклов")));
+                        let max_loops = self.dory_max_loops();
+                        egui::ComboBox::from_id_salt("dory_loops")
+                            .selected_text(if self.dory_loops == 0 {
+                                tr("из модели").to_string()
+                            } else {
+                                self.dory_loops.to_string()
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.dory_loops,
+                                    0,
+                                    tr("из модели"),
+                                );
+                                for n in 1..=max_loops.max(1) {
+                                    ui.selectable_value(&mut self.dory_loops, n, n.to_string());
+                                }
+                            });
+                        ui.label(theme.label(tr("KV-кэш циклов")));
+                        let cur = if self.dory_kv_mode.is_empty() {
+                            tr("из модели").to_string()
+                        } else {
+                            self.dory_kv_mode.clone()
+                        };
+                        egui::ComboBox::from_id_salt("dory_kv")
+                            .selected_text(cur)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.dory_kv_mode,
+                                    String::new(),
+                                    tr("из модели"),
+                                );
+                                ui.selectable_value(
+                                    &mut self.dory_kv_mode,
+                                    "per_loop".into(),
+                                    "per_loop",
+                                );
+                                ui.selectable_value(
+                                    &mut self.dory_kv_mode,
+                                    "last_loop".into(),
+                                    "last_loop",
+                                );
+                            });
+                    });
+                    ui.label(theme.label(tr(
+                        "Циклы: общий блок слоёв повторяется 1–4 раза — больше циклов точнее, но медленнее. last_loop держит один KV-кэш на слой (память как при одном цикле).",
                     )));
                 }
                 ui.horizontal(|ui| {

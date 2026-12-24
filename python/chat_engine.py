@@ -37,6 +37,7 @@ import queue
 import re
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import threading
@@ -135,10 +136,130 @@ def free_port():
 
 
 def find_llama_server():
-    for c in (os.path.join("llama_bin", "llama-server.exe"),
-              os.path.join("llama_bin", "llama-server")):
-        if os.path.exists(c):
-            return os.path.abspath(c)
+    return find_llama_server_for("")
+
+
+_ARCH_CACHE = {}
+_META_CACHE = {}
+
+_GGUF_SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1,
+               10: 8, 11: 8, 12: 8}
+
+
+def gguf_meta(path):
+    """Архитектура и параметры циклов из заголовка GGUF.
+
+    Читается только начало файла до tokenizer.*; массивы пропускаются
+    seek'ом, поэтому 8-ГБ модель не загружается в память.
+    """
+    try:
+        st = os.stat(path)
+        key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return {}
+    if key in _META_CACHE:
+        return _META_CACHE[key]
+    out = {}
+    try:
+        with open(path, "rb") as f:
+            if f.read(4) != b"GGUF":
+                out = {}
+            else:
+                f.read(4)  # версия
+                struct.unpack("<Q", f.read(8))  # тензоров
+                n_kv = struct.unpack("<Q", f.read(8))[0]
+                wanted = {"general.architecture", "tokenizer.ggml.tokens"}
+
+                def read_str():
+                    n = struct.unpack("<Q", f.read(8))[0]
+                    return f.read(n).decode("utf-8", "replace")
+
+                def skip(kind):
+                    if kind == 8:
+                        n = struct.unpack("<Q", f.read(8))[0]
+                        f.seek(n, 1)
+                    elif kind == 9:
+                        et = struct.unpack("<I", f.read(4))[0]
+                        count = struct.unpack("<Q", f.read(8))[0]
+                        if et in _GGUF_SIZES:
+                            f.seek(_GGUF_SIZES[et] * count, 1)
+                        else:
+                            for _ in range(count):
+                                skip(et)
+                    elif kind in _GGUF_SIZES:
+                        f.seek(_GGUF_SIZES[kind], 1)
+                    else:
+                        raise ValueError("unknown gguf type")
+
+                for _ in range(n_kv):
+                    name = read_str()
+                    kind = struct.unpack("<I", f.read(4))[0]
+                    if kind == 8:
+                        val = read_str()
+                    elif kind in _GGUF_SIZES:
+                        fmt = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I",
+                               5: "<i", 6: "<f", 7: "<B", 10: "<Q", 11: "<q",
+                               12: "<d"}[kind]
+                        val = struct.unpack(fmt, f.read(_GGUF_SIZES[kind]))[0]
+                    elif kind == 9:
+                        skip(kind)
+                        val = None
+                    else:
+                        raise ValueError("unknown gguf type")
+                    if name == "tokenizer.ggml.tokens":
+                        break
+                    if name.startswith("dory2.") or name in wanted:
+                        out[name] = val
+                out["arch"] = out.get("general.architecture", "")
+    except Exception:
+        out = {}
+    _META_CACHE[key] = out
+    return out
+
+
+def _llama_knows_arch(exe, arch):
+    """Есть ли строка архитектуры в бинарнике llama-server."""
+    if not arch:
+        return True
+    key = (os.path.abspath(exe), arch)
+    if key in _ARCH_CACHE:
+        return _ARCH_CACHE[key]
+    ok = False
+    try:
+        with open(exe, "rb") as f:
+            data = f.read()
+        ok = arch.encode("utf-8") in data
+    except OSError:
+        pass
+    _ARCH_CACHE[key] = ok
+    return ok
+
+
+def find_llama_server_for(arch):
+    """Выбрать сборку llama.cpp под архитектуру модели.
+
+    В поставке может лежать несколько сборок: llama_bin (GigaChat 4/Qwen4)
+    и llama_bin-dory2 (Dory 2.0 + остальные). Если подходящей нет —
+    возвращается первая найденная, а понятную ошибку даст llama.cpp.
+    """
+    dirs = ["llama_bin"]
+    if arch == "dory2":
+        dirs = ["llama_bin-dory2", "llama_bin"]
+    elif arch == "gigachat4":
+        dirs = ["llama_bin", "llama_bin-gigachat", "llama_bin-gigachat4"]
+    elif arch == "qwen4exp":
+        dirs = ["llama_bin-dory2", "llama_bin"]
+    fallback = None
+    for d in dirs:
+        for name in ("llama-server.exe", "llama-server"):
+            c = os.path.join(d, name)
+            if os.path.exists(c):
+                c = os.path.abspath(c)
+                if fallback is None:
+                    fallback = c
+                if not arch or _llama_knows_arch(c, arch):
+                    return c
+    return fallback
     return None
 
 
@@ -1040,7 +1161,7 @@ class _ServerExit(RuntimeError):
 
 class GgufBackend:
     def __init__(self, model, threads, ctx, kv_type="f16", moe_lazy=False, device="auto",
-                 dflash=False, dflash_path=""):
+                 dflash=False, dflash_path="", dory_loops=0, dory_kv_mode=""):
         self.model = model
         self.threads = max(1, min(int(threads), physical_cores()))
         self.ctx = ctx
@@ -1050,6 +1171,12 @@ class GgufBackend:
         # DFlash2: спекулятивное декодирование с draft-моделью.
         self.dflash = bool(dflash)
         self.dflash_path = dflash_path or ""
+        # Dory 2.0: число циклов (0 = по метаданным модели) и режим KV.
+        self.dory_loops = int(dory_loops or 0)
+        self.dory_kv_mode = dory_kv_mode or ""
+        self.arch = ""
+        self.meta = {}
+        self.dory_active = False
         self.gpu_offload = False
         self.moe_cpu = False
         self.dflash_active = False
@@ -1201,9 +1328,21 @@ class GgufBackend:
         return msg
 
     def start(self):
-        exe = find_llama_server()
+        self.meta = gguf_meta(self.model)
+        self.arch = self.meta.get("arch", "")
+        exe = find_llama_server_for(self.arch)
         if not exe:
             raise RuntimeError("не найден llama_bin/llama-server (или llama-server.exe) — GGUF-путь недоступен")
+        if self.arch and not _llama_knows_arch(exe, self.arch):
+            hint = {
+                "dory2": "Dory 2.0: нужна сборка llama.cpp из ветки nemotron-academia "
+                         "(llama_bin-dory2) — положи её рядом с llama_bin",
+                "gigachat4": "GigaChat 4: нужна сборка llama.cpp из PR #32767 — "
+                             "положи её в llama_bin",
+            }.get(self.arch, "")
+            raise RuntimeError(
+                "llama-server не знает архитектуру '%s'.%s" % (
+                    self.arch, (" " + hint) if hint else " Обнови llama_bin."))
         if self.moe_lazy:
             emit({"ev": "loading", "message":
                   "GGUF MoE: mmap без прогрева, страницы выгружаются после ответа (эксперимент)"})
@@ -1276,7 +1415,12 @@ class GgufBackend:
             cmd += ["--fit", "off"]
         if flash_attn:
             # CPU flash attention: меньше KV-памяти и быстрее длинный контекст.
-            cmd.append("-fa")
+            # Новые сборки (Dory) требуют значение: -fa on, иначе считают
+            # следующий аргумент значением флага. Старые понимают голый -fa.
+            if supports_flag(exe, "--flash-attn [on|off|auto]", "--flash-attn [on|off]"):
+                cmd += ["-fa", "on"]
+            else:
+                cmd.append("-fa")
         if low_mem:
             cmd += ["-b", "512", "-ub", "128"]
         is_qwen4 = _is_qwen4_model(self.model)
@@ -1330,7 +1474,43 @@ class GgufBackend:
             else:
                 emit({"ev": "loading", "message":
                       "DFlash 2: draft-модель не найдена (нужен GGUF рядом с основной) — работаю без спекуляции"})
+        if self.arch == "dory2":
+            self._apply_dory(cmd, exe)
         return cmd
+
+    def _apply_dory(self, cmd, exe):
+        """Dory 2.0: число циклов и режим KV задаются метаданными.
+
+        `dory2.num_loops` — сколько раз повторяется общий блок (1–4);
+        `dory2.recurrent_kv_cache_mode` — per_loop (KV у каждого цикла) или
+        last_loop (один кэш, память как при одном цикле). Значения из модели
+        разумны по умолчанию; пользователь может переопределить их.
+        """
+        if not supports_flag(exe, "--override-kv"):
+            return
+        meta = self.meta if isinstance(self.meta, dict) else {}
+        max_loops = 4
+        try:
+            m = meta.get("dory2.loop_conditioning.max_loops")
+            if isinstance(m, (int, float)) and m >= 1:
+                max_loops = int(m)
+        except Exception:
+            pass
+        loops = self.dory_loops or meta.get("dory2.num_loops") or 2
+        try:
+            loops = max(1, min(int(loops), max_loops))
+        except Exception:
+            loops = 2
+        mode = self.dory_kv_mode or meta.get("dory2.recurrent_kv_cache_mode") or "per_loop"
+        if mode not in ("per_loop", "last_loop"):
+            mode = "per_loop"
+        cmd += ["--override-kv",
+                "dory2.num_loops=int:%d,dory2.recurrent_kv_cache_mode=str:%s" % (loops, mode)]
+        self.dory_active = True
+        self.dory_loops_used = loops
+        self.dory_kv_used = mode
+        note = "Dory 2.0: циклов %d (%s KV)" % (loops, mode)
+        emit({"ev": "loading", "message": note})
 
     def _run(self, exe, flash_attn, low_mem=False):
         self.port = free_port()
@@ -1357,6 +1537,10 @@ class GgufBackend:
                             note += " · GPU"
                         if getattr(self, "dflash_active", False):
                             note += " · DFlash 2"
+                        if getattr(self, "dory_active", False):
+                            note += " · Dory2 loops=%d (%s)" % (
+                                getattr(self, "dory_loops_used", 0),
+                                getattr(self, "dory_kv_used", "per_loop"))
                         return "llama.cpp, контекст %d, потоков %d%s" % (self.ctx, self.threads, note)
             except Exception:
                 pass
@@ -1807,6 +1991,8 @@ def main():
             device = str(req.get("device") or "auto")
             dflash = bool(req.get("dflash"))
             dflash_path = str(req.get("dflash_path") or "")
+            dory_loops = int(req.get("dory_loops") or 0)
+            dory_kv_mode = str(req.get("dory_kv_mode") or "")
             _log("LOAD model=%r adapter=%r threads=%r ctx=%r moe=%r device=%r dflash=%r"
                  % (model, adapter, threads, ctx, moe_lazy, device, dflash))
             try:
@@ -1814,7 +2000,8 @@ def main():
                 with backend_lock:
                     if model.lower().endswith(".gguf"):
                         backend = GgufBackend(model, threads, ctx, kv_type, moe_lazy, device,
-                                              dflash=dflash, dflash_path=dflash_path)
+                                              dflash=dflash, dflash_path=dflash_path,
+                                              dory_loops=dory_loops, dory_kv_mode=dory_kv_mode)
                         backend_kind = "gguf"
                     else:
                         backend = TransformersBackend(model, adapter, threads, moe_lazy, device)

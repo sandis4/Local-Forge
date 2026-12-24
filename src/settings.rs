@@ -22,6 +22,10 @@ pub struct AppSettings {
     pub chat_dflash: bool,
     /// Путь к draft GGUF; пусто — авто-поиск в models_gguf.
     pub chat_dflash_path: String,
+    /// Dory 2.0: число циклов (0 = из метаданных модели).
+    pub chat_dory_loops: u8,
+    /// Dory 2.0: "per_loop" | "last_loop" | "" (из модели).
+    pub chat_dory_kv_mode: String,
     /// auto | cpu | cuda — где считать чат и обучение.
     pub device: String,
     pub chat_max_tokens: u32,
@@ -64,6 +68,8 @@ impl Default for AppSettings {
             chat_moe_lazy: false,
             chat_dflash: false,
             chat_dflash_path: String::new(),
+            chat_dory_loops: 0,
+            chat_dory_kv_mode: String::new(),
             device: "auto".into(),
             chat_max_tokens: 256,
             chat_temp: 0.7,

@@ -774,7 +774,9 @@ impl GuiApp {
             || self.settings.chat_api_host != c.api_host
             || self.settings.agent_root != c.agent_root
             || self.settings.chat_dflash != c.dflash
-            || self.settings.chat_dflash_path != c.dflash_path;
+            || self.settings.chat_dflash_path != c.dflash_path
+            || self.settings.chat_dory_loops != c.dory_loops
+            || self.settings.chat_dory_kv_mode != c.dory_kv_mode;
         if !changed {
             return;
         }
@@ -788,6 +790,8 @@ impl GuiApp {
         self.settings.agent_root = c.agent_root.clone();
         self.settings.chat_dflash = c.dflash;
         self.settings.chat_dflash_path = c.dflash_path.clone();
+        self.settings.chat_dory_loops = c.dory_loops;
+        self.settings.chat_dory_kv_mode = c.dory_kv_mode.clone();
         self.persist_settings();
     }
 
@@ -804,6 +808,8 @@ impl GuiApp {
         self.chat.moe_lazy = self.settings.chat_moe_lazy;
         self.chat.dflash = self.settings.chat_dflash;
         self.chat.dflash_path = self.settings.chat_dflash_path.clone();
+        self.chat.dory_loops = self.settings.chat_dory_loops;
+        self.chat.dory_kv_mode = self.settings.chat_dory_kv_mode.clone();
         self.chat.device = self.settings.device.clone();
         self.chat.max_tokens = self.settings.chat_max_tokens.to_string();
         self.chat.temp = format!("{}", self.settings.chat_temp);

@@ -535,3 +535,37 @@ Get-AuthenticodeSignature "Learning on CPU\local-forge.exe"
   обычной загрузкой (dloss = 0, grad maxdiff = 0), в том числе при
   gradient checkpointing.
 - На реальной большой MoE-модели скорость и RSS ещё не измерялись.
+
+---
+
+## 15. Dory 2.0 (looped-модель NVIDIA)
+
+### Что это
+NVIDIA-Nemotron-Labs-Dory2.0-4B — гибрид GDP + attention, у которого
+общий блок из 24 слоёв повторяется 1–4 раза (`n_recurrent_loops`).
+Attention-KV-кэш есть только у слоёв `*` (6 из 52 в этой модели);
+в режиме `last_loop` циклы делят один кэш (память как при одном цикле).
+
+### Как добавлено
+- **llama.cpp:** ветка `shan18/llama.cpp`, `nemotron-academia`, commit
+  `c7a2009584dce855eb7dece379010e89f1ceb521`. Собрана Windows CPU-сборка
+  (MinGW/Ninja) → `llama_bin-dory2/` с MinGW runtime DLL.
+- **Выбор сборки:** `chat_engine.find_llama_server_for(arch)` читает
+  `general.architecture` из GGUF; `dory2`/`qwen4exp` → `llama_bin-dory2`,
+  `gigachat4` и остальные → `llama_bin`. Есть проверка, что бинарник знает
+  архитектуру (строка в файле), иначе понятная ошибка.
+- **Циклы:** `GgufBackend` принимает `dory_loops` и `dory_kv_mode`,
+  передаёт `--override-kv "dory2.num_loops=int:N,dory2.recurrent_kv_cache_mode=str:…"`.
+- **GUI:** в «Параметрах запуска» Dory-модели показываются «Циклов»
+  (из модели/1..max_loops) и «KV-кэш циклов»; настройки сохраняются в
+  `settings.json` (`chat_dory_loops`, `chat_dory_kv_mode`).
+- **Память:** оценка учитывает число циклов и `last_loop` (KV только
+  attention-слои по `layer_pattern`).
+- **Проверка:** Dory2.0-4B-Q4_K-small загружена, сервер ответил
+  `{"status":"ok"}`, чат вернул ответ; loops=2/3 и per_loop/last_loop
+  передаются в альфа-сервер, в статусе «Dory2 loops=N (mode)».
+
+### Ограничения
+- Сборка CPU (как и прежняя); на Windows CUDA-сборка Dory не проверялась.
+- Селектор циклов виден только для модели с `architecture=dory2`.
+- Потолок циклов берётся из `dory2.loop_conditioning.max_loops` (4 у 4B).

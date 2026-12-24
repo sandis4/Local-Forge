@@ -75,6 +75,8 @@ pub fn estimate_chat(
     ctx: u32,
     kv_type: &str,
     gpu: bool,
+    loops: u32,
+    kv_mode: &str,
 ) -> Estimate {
     let (ram_free_gb, _ram_total_gb) = crate::sysinfo::ram();
     let (vram_free_gb, _vram_total_gb) = crate::sysinfo::vram();
@@ -84,6 +86,48 @@ pub fn estimate_chat(
         Some(i) => (i.layers, i.heads, i.kv_heads, i.embd),
         None => (0, 0, 0, 0),
     };
+    // Dory2: виртуальных слоёв больше, чем физических — общий блок
+    // повторяется loops раз. KV-кэш attention растёт с числом циклов,
+    // если не выбран режим last_loop (у каждого слоя один кэш).
+    let (dory_layers, loops_used, mode_used) = match &info {
+        Some(i) if i.dory => {
+            let n = if loops > 0 { loops } else if i.loops > 0 { i.loops } else { 2 };
+            let mode = if !kv_mode.is_empty() {
+                kv_mode.to_string()
+            } else if !i.kv_mode.is_empty() {
+                i.kv_mode.clone()
+            } else {
+                "per_loop".to_string()
+            };
+            // KV-кэш есть только у attention-слоёв ('*' в layer_pattern);
+            // GDP-слои держат собственное состояние, у MLP кэша нет.
+            // В per_loop каждый цикл получает свой кэш attention-слоёв.
+            let attn = i
+                .layer_pattern
+                .chars()
+                .filter(|c| *c == '*')
+                .count() as u32;
+            let base = if attn > 0 {
+                attn
+            } else {
+                // Нет pattern: считаем attention'ом все повторяемые слои.
+                i.recurrent_layers.max(0).max(1)
+            };
+            let kv_layers = if mode == "last_loop" {
+                base
+            } else {
+                base * n.max(1)
+            };
+            (kv_layers, n, mode)
+        }
+        _ => (layers, 0, String::new()),
+    };
+    let layers = if info.as_ref().map(|i| i.dory).unwrap_or(false) {
+        dory_layers
+    } else {
+        layers
+    };
+    let _ = (loops_used, mode_used);
     let kv_heads = if kv_heads == 0 { heads } else { kv_heads };
     let head_dim = if heads > 0 {
         embd as f64 / heads as f64
@@ -134,24 +178,40 @@ mod tests {
     #[test]
     fn kv_scales_with_context_and_kv_type() {
         let model = std::path::Path::new("definitely-missing-model");
-        let a = estimate_chat(model, None, 2048, "f16", false);
-        let b = estimate_chat(model, None, 4096, "f16", false);
-        let c = estimate_chat(model, None, 2048, "q4_0", false);
+        let a = estimate_chat(model, None, 2048, "f16", false, 0, "");
+        let b = estimate_chat(model, None, 4096, "f16", false, 0, "");
+        let c = estimate_chat(model, None, 2048, "q4_0", false, 0, "");
         assert!(b.kv_gb > a.kv_gb || (a.kv_gb == 0.0 && b.kv_gb == 0.0));
         assert!(c.kv_gb <= a.kv_gb);
     }
 
     #[test]
     fn missing_model_is_unknown() {
-        let e = estimate_chat(std::path::Path::new("nope.gguf"), None, 2048, "f16", false);
+        let e = estimate_chat(std::path::Path::new("nope.gguf"), None, 2048, "f16", false, 0, "");
         assert_eq!(e.fit, Fit::Unknown);
         assert_eq!(e.weights_gb, 0.0);
     }
 
     #[test]
     fn missing_model_still_counts_buffers() {
-        let e = estimate_chat(std::path::Path::new("nope.gguf"), None, 2048, "f16", false);
+        let e = estimate_chat(std::path::Path::new("nope.gguf"), None, 2048, "f16", false, 0, "");
         assert!(e.total_gb > 0.0);
         assert!(e.compute_gb > 0.0);
+    }
+
+    #[test]
+    fn dory_kv_grows_with_loops_and_last_loop_saves() {
+        // Реальная Dory 2.0 (если скачана рядом с проектом): KV attention
+        // растёт с числом циклов в per_loop и не растёт в last_loop.
+        let model = std::path::Path::new("../models_gguf/Dory2.0-4B-Q4_K-small.gguf");
+        if !model.exists() {
+            return;
+        }
+        let a = estimate_chat(model, None, 2048, "f16", false, 1, "per_loop");
+        let b = estimate_chat(model, None, 2048, "f16", false, 4, "per_loop");
+        let c = estimate_chat(model, None, 2048, "f16", false, 4, "last_loop");
+        assert!(a.kv_gb > 0.0);
+        assert!(b.kv_gb > a.kv_gb, "per_loop KV must grow with loops");
+        assert!(c.kv_gb < b.kv_gb, "last_loop KV must be smaller");
     }
 }

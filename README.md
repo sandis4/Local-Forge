@@ -57,6 +57,14 @@ Python-процессы (чат-движок, llama.cpp, Hugging Face) запу�
   передаёт `--spec-type draft-dflash2 -md <черновик> --spec-draft-n-max 7`;
   без draft-файла спекуляция молча не включается. Для GGUF нужна сборка
   llama.cpp со `--spec-type`; для transformers DFlash 2 не применяется.
+- **Dory 2.0** (NVIDIA-Nemotron-Labs-Dory2.0-4B, looped-архитектура):
+  общий блок из 24 слоёв повторяется 1–4 раза; в «Параметрах запуска»
+  появляются «Циклов» и «KV-кэш циклов» (per_loop/last_loop, либо «из
+  модели»). Движок читает архитектуру из GGUF и сам выбирает сборку
+  `llama_bin-dory2/` (llama.cpp из ветки `shan18/nemotron-academia`,
+  commit c7a2009), передавая `--override-kv
+  "dory2.num_loops=int:N,dory2.recurrent_kv_cache_mode=str:…"`.
+  Для обычных моделей и GigaChat 4 используется прежний `llama_bin/`.
 - **Оценка памяти** в «Параметрах запуска» и в шапке чата: веса + KV-кэш
   (от слоёв/голов/контекста/KV-типа) + буфер compute, сравнивается со
   свободной RAM или VRAM. Оценка кэшируется и обновляется в фоне, поэтому

@@ -22,6 +22,16 @@ pub struct ModelInfo {
     pub vocab: u32,
     /// В GGUF есть `selector_hidden` — это DFlash2 draft, а не обычная модель.
     pub selector: bool,
+    /// Dory 2.0: общий блок слоёв повторяется 1..max_loops раз.
+    pub dory: bool,
+    pub loops: u32,
+    pub max_loops: u32,
+    pub recurrent_layers: u32,
+    pub input_layers: u32,
+    pub output_layers: u32,
+    pub kv_mode: String,
+    /// Dory2: строка вида "M-M-M*..." — M GDP, * attention, - MLP.
+    pub layer_pattern: String,
 }
 
 fn read_u32<R: Read>(r: &mut R) -> Option<u32> {
@@ -208,6 +218,20 @@ fn gguf_info(path: &Path) -> Option<ModelInfo> {
     let kv_heads = num("attention.head_count_kv").unwrap_or(0);
     let embd = num("embedding_length").unwrap_or(0);
     let ctx_max = num("context_length").unwrap_or(0);
+    let dory = arch.eq_ignore_ascii_case("dory2");
+    let loops = num("num_loops").unwrap_or(0);
+    let max_loops = num("loop_conditioning.max_loops").unwrap_or(0);
+    let recurrent_layers = num("recurrent_layer_count").unwrap_or(0);
+    let input_layers = num("input_layer_count").unwrap_or(0);
+    let output_layers = num("output_layer_count").unwrap_or(0);
+    let kv_mode = match kv.get(&format!("{arch}.recurrent_kv_cache_mode")) {
+        Some(KvValue::Text(s)) => s.clone(),
+        _ => String::new(),
+    };
+    let layer_pattern = match kv.get(&format!("{arch}.layer_pattern")) {
+        Some(KvValue::Text(s)) => s.clone(),
+        _ => String::new(),
+    };
     Some(ModelInfo {
         arch,
         params,
@@ -218,6 +242,14 @@ fn gguf_info(path: &Path) -> Option<ModelInfo> {
         ctx_max,
         vocab,
         selector,
+        dory,
+        loops,
+        max_loops,
+        recurrent_layers,
+        input_layers,
+        output_layers,
+        kv_mode,
+        layer_pattern,
     })
 }
 
@@ -251,6 +283,14 @@ fn safetensors_info(dir: &Path) -> Option<ModelInfo> {
         ctx_max: json_u32(&v, "max_position_embeddings").unwrap_or(0),
         vocab: json_u32(&v, "vocab_size").unwrap_or(0),
         selector: false,
+        dory: false,
+        loops: 0,
+        max_loops: 0,
+        recurrent_layers: 0,
+        input_layers: 0,
+        output_layers: 0,
+        kv_mode: String::new(),
+        layer_pattern: String::new(),
     })
 }
 
@@ -375,6 +415,10 @@ mod tests {
     }
 
     fn gguf_with(arch: &str, selector: bool) -> Vec<u8> {
+        gguf_with_kv(arch, selector, &[])
+    }
+
+    fn gguf_with_kv(arch: &str, selector: bool, extra: &[(&str, u32)]) -> Vec<u8> {
         fn put_str(out: &mut Vec<u8>, s: &str) {
             out.extend_from_slice(&(s.len() as u64).to_le_bytes());
             out.extend_from_slice(s.as_bytes());
@@ -383,10 +427,15 @@ mod tests {
         b.extend_from_slice(b"GGUF");
         b.extend_from_slice(&3u32.to_le_bytes()); // версия
         b.extend_from_slice(&1u64.to_le_bytes()); // тензоров
-        b.extend_from_slice(&1u64.to_le_bytes()); // KV
+        b.extend_from_slice(&(1u64 + extra.len() as u64).to_le_bytes()); // KV
         put_str(&mut b, "general.architecture");
         b.extend_from_slice(&8u32.to_le_bytes()); // string
         put_str(&mut b, arch);
+        for (key, val) in extra {
+            put_str(&mut b, key);
+            b.extend_from_slice(&4u32.to_le_bytes()); // uint32
+            b.extend_from_slice(&val.to_le_bytes());
+        }
         put_str(&mut b, if selector { "selector_hidden" } else { "output.weight" });
         b.extend_from_slice(&1u32.to_le_bytes()); // nd
         b.extend_from_slice(&4u64.to_le_bytes()); // dim
@@ -409,6 +458,37 @@ mod tests {
         let info = model_info(&plain).unwrap();
         assert_eq!(info.arch, "gemma4");
         assert!(!info.selector);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn reads_dory2_loop_metadata() {
+        let dir = std::env::temp_dir().join(format!("lf_dory_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("dory.gguf");
+        std::fs::write(
+            &path,
+            gguf_with_kv(
+                "dory2",
+                false,
+                &[
+                    ("dory2.num_loops", 4),
+                    ("dory2.loop_conditioning.max_loops", 4),
+                    ("dory2.recurrent_layer_count", 24),
+                    ("dory2.input_layer_count", 14),
+                    ("dory2.output_layer_count", 14),
+                    ("dory2.block_count", 52),
+                ],
+            ),
+        )
+        .unwrap();
+        let info = model_info(&path).unwrap();
+        assert!(info.dory);
+        assert_eq!(info.arch, "dory2");
+        assert_eq!(info.loops, 4);
+        assert_eq!(info.max_loops, 4);
+        assert_eq!(info.recurrent_layers, 24);
+        assert_eq!(info.layers, 52);
         std::fs::remove_dir_all(&dir).ok();
     }
 }
