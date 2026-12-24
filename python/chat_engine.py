@@ -1159,6 +1159,25 @@ class _ServerExit(RuntimeError):
     pass
 
 
+def _open_llama_log(path, attempt=0):
+    """Открыть лог llama-server, не споткнувшись о занятый файл.
+
+    На Windows файл нельзя открыть повторно, пока его держит старый
+    llama-server или прошлый хэндл процесса (ретрай после -fa, повторная
+    загрузка, зависший сервер). Поэтому пробуем несколько имён и
+    закрываем хэндл после запуска как можно раньше.
+    """
+    for i in range(3):
+        cand = path if i == 0 else path + ".%d" % (i)
+        try:
+            return cand, open(cand, "w", encoding="utf-8", errors="replace")
+        except PermissionError:
+            continue
+    # Последний шанс: уникальное имя рядом.
+    cand = path + ".%d" % (os.getpid())
+    return cand, open(cand, "w", encoding="utf-8", errors="replace")
+
+
 class GgufBackend:
     def __init__(self, model, threads, ctx, kv_type="f16", moe_lazy=False, device="auto",
                  dflash=False, dflash_path="", dory_loops=0, dory_kv_mode=""):
@@ -1516,11 +1535,21 @@ class GgufBackend:
         self.port = free_port()
         cmd = self._command(exe, flash_attn, self.port, low_mem)
         emit({"ev": "loading", "message": "llama-server: " + os.path.basename(self.model)})
-        log = open(self.log, "w", encoding="utf-8", errors="replace")
+        # Сначала останавливаем прошлый сервер: он держит лог открытым, и
+        # `open(..., "w")` падал с PermissionError на Windows.
+        self.close()
+        log_path, log = _open_llama_log(self.log)
+        self.log = log_path
         no_window = 0x08000000 if os.name == "nt" else 0
         self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL,
                                      creationflags=no_window)
+        # Дочерний процесс получил свою копию хэндла; родительский больше
+        # не нужен и только мешает повторному открытию файла.
+        try:
+            log.close()
+        except Exception:
+            pass
         deadline = time.time() + 300
         url = "http://127.0.0.1:%d/health" % self.port
         while time.time() < deadline:
@@ -1725,6 +1754,10 @@ class GgufBackend:
                 self.proc.wait(timeout=10)
             except Exception:
                 self.proc.kill()
+                try:
+                    self.proc.wait(timeout=5)
+                except Exception:
+                    pass
 
 
 class TransformersBackend:
