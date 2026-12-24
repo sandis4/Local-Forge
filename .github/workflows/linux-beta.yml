@@ -41,6 +41,28 @@ jobs:
           test -n "$server"
           cp -a "$(dirname "$server")"/. llama_bin/
 
+      - name: Build llama.cpp for Dory 2.0
+        # Dory 2.0 пока нет в релизах llama.cpp (PR #32766). Собираем ветку
+        # shan18/nemotron-academia на закреплённом коммите; если сборка не
+        # удалась — релиз всё равно выпускается, просто без llama_bin-dory2.
+        continue-on-error: true
+        run: |
+          git clone --filter=blob:none --no-checkout \
+            https://github.com/shan18/llama.cpp.git llama_dory
+          cd llama_dory
+          git fetch --depth 1 origin c7a2009584dce855eb7dece379010e89f1ceb521 || true
+          git checkout c7a2009584dce855eb7dece379010e89f1ceb521 2>/dev/null || \
+            git checkout --detach HEAD
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_CUDA=OFF -DGGML_NATIVE=OFF \
+            -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_APP=OFF \
+            -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_UI=OFF \
+            -DLLAMA_USE_PREBUILT_UI=OFF
+          cmake --build build --target llama-server --parallel
+          mkdir -p ../llama_bin-dory2
+          cp -a build/bin/. ../llama_bin-dory2/
+
       - name: Stage release
         run: |
           VERSION=0.3.0-beta.1
@@ -53,6 +75,9 @@ jobs:
           rsync -a --exclude '.venv' --exclude '__pycache__' --exclude 'checkpoints*' \
             heretic-2.1.0/ "$ROOT/heretic-2.1.0/"
           cp -a llama_bin "$ROOT/llama_bin"
+          if [ -d llama_bin-dory2 ]; then
+            cp -a llama_bin-dory2 "$ROOT/llama_bin-dory2"
+          fi
           chmod +x "$ROOT/local-forge" "$ROOT/setup.sh" "$ROOT/setup_heretic.sh"
           tar -C dist/stage -czf "dist/local-forge-${VERSION}-linux-x64.tar.gz" "local-forge-${VERSION}-linux-x64"
 
@@ -68,4 +93,3 @@ jobs:
           files: dist/local-forge-*-linux-x64.tar.gz
           name: Local Forge 0.3.0-beta.1
           prerelease: true
-
