@@ -878,6 +878,9 @@ impl Chat {
                 self.backend = backend;
                 self.info = info;
                 self.loading_msg.clear();
+                // Успешная загрузка перекрывает прошлую ошибку (например,
+                // от сорвавшейся попытки или от старого лог-файла).
+                self.error = None;
             }
             ChatEvent::Api { running, url, key, note, error } => {
                 self.api_running = running;

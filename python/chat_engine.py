@@ -1160,22 +1160,27 @@ class _ServerExit(RuntimeError):
 
 
 def _open_llama_log(path, attempt=0):
-    """Открыть лог llama-server, не споткнувшись о занятый файл.
+    """Открыть лог llama-server, но никогда не ронять из-за него загрузку.
 
     На Windows файл нельзя открыть повторно, пока его держит старый
     llama-server или прошлый хэндл процесса (ретрай после -fa, повторная
-    загрузка, зависший сервер). Поэтому пробуем несколько имён и
-    закрываем хэндл после запуска как можно раньше.
+    загрузка, зависший сервер). Сначала пробуем привычное имя (его видно
+    в сообщениях), затем уникальный файл через mkstemp — его не может
+    держать другой процесс. Если не вышло и это, возвращаем None:
+    модель грузим без лога, а не падаем с PermissionError.
     """
-    for i in range(3):
-        cand = path if i == 0 else path + ".%d" % (i)
-        try:
-            return cand, open(cand, "w", encoding="utf-8", errors="replace")
-        except PermissionError:
-            continue
-    # Последний шанс: уникальное имя рядом.
-    cand = path + ".%d" % (os.getpid())
-    return cand, open(cand, "w", encoding="utf-8", errors="replace")
+    try:
+        return path, open(path, "w", encoding="utf-8", errors="replace")
+    except OSError:
+        pass
+    try:
+        import tempfile
+        folder = os.path.dirname(path) or None
+        fd, cand = tempfile.mkstemp(
+            prefix="local_forge_llama_", suffix=".log", dir=folder)
+        return cand, os.fdopen(fd, "w", encoding="utf-8", errors="replace")
+    except Exception:
+        return path, None
 
 
 def _assign_kill_on_close_job(proc):
@@ -1609,7 +1614,8 @@ class GgufBackend:
         log_path, log = _open_llama_log(self.log)
         self.log = log_path
         no_window = 0x08000000 if os.name == "nt" else 0
-        self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
+        out = log if log is not None else subprocess.DEVNULL
+        self.proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL,
                                      creationflags=no_window)
         # Job создаём сразу после запуска: сервер должен умереть вместе
@@ -1620,10 +1626,11 @@ class GgufBackend:
             hold.append(job)
         # Дочерний процесс получил свою копию хэндла; родительский больше
         # не нужен и только мешает повторному открытию файла.
-        try:
-            log.close()
-        except Exception:
-            pass
+        if log is not None:
+            try:
+                log.close()
+            except Exception:
+                pass
         deadline = time.time() + 300
         url = "http://127.0.0.1:%d/health" % self.port
         while time.time() < deadline:
