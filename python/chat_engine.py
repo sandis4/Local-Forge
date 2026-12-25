@@ -1416,7 +1416,8 @@ class GgufBackend:
             msg += " " + " ".join(hints)
         if tail:
             msg += "\nПоследние строки лога:\n" + tail
-        msg += "\nПолный лог: " + self.log
+        if self.log:
+            msg += "\nПолный лог: " + self.log
         return msg
 
     def start(self):
@@ -1657,7 +1658,8 @@ class GgufBackend:
             time.sleep(1.0)
         if self.proc.poll() is None:
             self.proc.kill()
-        raise RuntimeError("llama-server не поднялся за 5 минут; лог: %s" % self.log)
+        raise RuntimeError("llama-server не поднялся за 5 минут; лог: %s"
+                           % (self.log or "недоступен"))
 
     def chat(self, messages, max_tokens, temp, top_p, on_token, should_stop,
              think=False, on_reasoning=None):
