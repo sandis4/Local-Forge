@@ -1322,7 +1322,7 @@ impl eframe::App for GuiApp {
         if self.tab == Tab::Settings {
             if self
                 .loaded_models
-                .due(std::time::Duration::from_secs(5))
+                .due(std::time::Duration::from_secs(8))
             {
                 self.loaded_models
                     .start(&self.base.python, &self.base.engine, &self.base.ws);
