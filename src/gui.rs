@@ -11,6 +11,7 @@ use crate::docs;
 use crate::downloads::Downloads;
 use crate::folders::{FolderPicker, PickerResult};
 use crate::gpu_check::{self, GpuInfo};
+use crate::loaded::LoadedModels;
 use crate::parse::{human_duration, Stats};
 use crate::runner::Runner;
 use crate::theme::{self, ok_color, ButtonKind, Theme};
@@ -339,6 +340,7 @@ pub struct GuiApp {
     setup: SetupState,
     docs_check: DocsCheckState,
     docs_selected: usize,
+    loaded_models: LoadedModels,
 }
 
 const BOOL_FLAGS: &[&str] = &[
@@ -610,6 +612,7 @@ impl GuiApp {
             setup: SetupState::default(),
             docs_check: DocsCheckState::Idle,
             docs_selected: 0,
+            loaded_models: LoadedModels::default(),
         };
         // Никакого Python при старте: окно появляется сразу.
         // Проверка ресурсов запускается из run() после загрузки настроек.
@@ -1312,6 +1315,26 @@ impl eframe::App for GuiApp {
             self.poll_docs_check();
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
+        // Список загруженных моделей обновляется сам, пока открыты
+        // настройки: модели могли загрузить/выгрузить в Ollama или в
+        // другом окне. Фоновая проверка не блокирует кадры.
+        self.loaded_models.poll();
+        if self.tab == Tab::Settings {
+            if self
+                .loaded_models
+                .due(std::time::Duration::from_secs(5))
+            {
+                self.loaded_models
+                    .start(&self.base.python, &self.base.engine, &self.base.ws);
+            }
+            if self.loaded_models.busy() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            } else {
+                // На экране настроек список обновляется сам: без этого
+                // egui не перерисует окно и опрос не запустится.
+                ctx.request_repaint_after(std::time::Duration::from_secs(2));
+            }
+        }
         if self.phase == Phase::Running {
             self.poll();
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
@@ -1731,6 +1754,45 @@ fn section_label(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     ui.add_space(2.0);
 }
 
+/// Имя файла из пути (и для Windows, и для Linux).
+fn file_name(path: &str) -> String {
+    path.replace('\\', "/")
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .to_string()
+}
+
+/// Строка загруженной модели: тональная точка, имя и подпись-источник.
+fn loaded_row(ui: &mut egui::Ui, theme: &Theme, name: &str, source: &str, details: &str, color: egui::Color32) {
+    let p = theme.pal;
+    egui::Frame::none()
+        .fill(p.surface_container_high)
+        .rounding(egui::Rounding::same(12.0))
+        .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), 4.5, color);
+                ui.add_space(2.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(name)
+                            .font(egui::FontId::new(13.5, theme::medium_family()))
+                            .color(p.on_surface),
+                    );
+                    let meta = if details.is_empty() {
+                        source.to_string()
+                    } else {
+                        format!("{source} · {details}")
+                    };
+                    ui.label(RichText::new(meta).size(11.5).color(p.on_surface_variant));
+                });
+            });
+        });
+}
+
 #[derive(Clone, Copy)]
 enum WindowButton {
     Minimize,
@@ -2126,6 +2188,9 @@ impl GuiApp {
         }
 
         ui.add_space(10.0);
+        self.ui_loaded_models(ui);
+
+        ui.add_space(10.0);
         self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Хаб моделей")));
@@ -2242,6 +2307,126 @@ impl GuiApp {
             self.apply_settings();
             self.persist_settings();
         }
+    }
+
+    /// Карточка «Загруженные модели»: свои чат и обучение + то, что
+    /// сканер нашёл в Ollama, llama.cpp и других процессах.
+    fn ui_loaded_models(&mut self, ui: &mut egui::Ui) {
+        let p = self.theme.pal;
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(self.theme.section(tr("Загруженные модели")));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if theme::button(
+                        ui,
+                        &self.theme,
+                        tr("Обновить"),
+                        ButtonKind::Text,
+                        !self.loaded_models.busy(),
+                    )
+                    .clicked()
+                    {
+                        self.loaded_models
+                            .start(&self.base.python, &self.base.engine, &self.base.ws);
+                    }
+                    if self.loaded_models.busy() {
+                        ui.add(egui::Spinner::new().size(14.0).color(p.primary));
+                    }
+                });
+            });
+            ui.label(self.theme.label(tr(
+                "Что сейчас находится в памяти: этот Local Forge, Ollama и другие llama.cpp.",
+            )));
+            ui.add_space(6.0);
+
+            // Свои модели: это окно знает их состояние напрямую.
+            let mut shown_own = false;
+            let chat_loaded = matches!(
+                self.chat.status,
+                crate::chat::Status::Ready | crate::chat::Status::Generating
+            );
+            if chat_loaded && !self.chat.model.is_empty() {
+                let name = file_name(&self.chat.model);
+                let details = if self.chat.info.is_empty() {
+                    String::new()
+                } else {
+                    self.chat.info.clone()
+                };
+                loaded_row(ui, &self.theme, &name, tr("Local Forge · чат"), &details, p.primary);
+                shown_own = true;
+            } else if self.chat.status == crate::chat::Status::Loading && !self.chat.model.is_empty() {
+                let name = file_name(&self.chat.model);
+                loaded_row(
+                    ui,
+                    &self.theme,
+                    &name,
+                    tr("Local Forge · чат"),
+                    tr("загружается…"),
+                    p.secondary,
+                );
+                shown_own = true;
+            }
+            if self.phase == Phase::Running && !self.form.model.is_empty() {
+                let name = file_name(&self.form.model);
+                loaded_row(
+                    ui,
+                    &self.theme,
+                    &name,
+                    tr("Local Forge · обучение"),
+                    tr("идёт обучение"),
+                    p.primary,
+                );
+                shown_own = true;
+            }
+
+            if let Some(err) = self.loaded_models.error() {
+                ui.label(RichText::new(err).size(12.5).color(p.error));
+            }
+
+            let mut extra = 0usize;
+            if let Some(report) = self.loaded_models.report() {
+                for m in &report.models {
+                    let (badge, color) = match m.source.as_str() {
+                        "ollama" => ("Ollama", p.tertiary),
+                        "python" => (tr("Local Forge · обучение"), p.tertiary),
+                        _ => ("llama.cpp", p.secondary),
+                    };
+                    let mut parts: Vec<String> = Vec::new();
+                    if let Some(pid) = m.pid {
+                        parts.push(crate::tf!("PID {}", "PID {}", pid));
+                    }
+                    if let Some(mb) = m.size_mb {
+                        parts.push(crate::tf!("{:.0} МБ", "{:.0} MB", mb));
+                    }
+                    if let Some(v) = m.vram_mb {
+                        parts.push(crate::tf!("VRAM {:.0} МБ", "VRAM {:.0} MB", v));
+                    }
+                    if let Some(ctx) = m.ctx {
+                        parts.push(crate::tf!("контекст {}", "context {}", ctx));
+                    }
+                    if let Some(port) = m.port {
+                        parts.push(crate::tf!("порт {}", "port {}", port));
+                    }
+                    loaded_row(ui, &self.theme, &m.name, badge, &parts.join(" · "), color);
+                    extra += 1;
+                }
+            } else if self.loaded_models.busy() && !shown_own {
+                ui.label(self.theme.label(tr("Проверяю загруженные модели…")));
+            }
+
+            if !shown_own
+                && extra == 0
+                && !self.loaded_models.busy()
+                && self.loaded_models.error().is_none()
+            {
+                if self.loaded_models.report().is_some() {
+                    ui.label(self.theme.label(tr("Сейчас нет загруженных моделей.")));
+                } else {
+                    ui.label(self.theme.label(tr("Проверяю загруженные модели…")));
+                }
+            }
+        });
     }
 
     fn start_docs_check(&mut self) {
