@@ -1,19 +1,19 @@
 # Local Forge — Linux beta
 
-## Требования
-- Ubuntu 22.04/24.04 или совместимый дистрибутив x86_64
-- Python 3.10+ и `python3-venv`
-- OpenGL/X11 или Wayland
-- Для сборки: Rust stable, `pkg-config`, `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libxi-dev`, `libgl1-mesa-dev`
+## Requirements
+- Ubuntu 22.04/24.04 or a compatible x86_64 distribution
+- Python 3.10+ and `python3-venv`
+- OpenGL/X11 or Wayland
+- For building: Rust stable, `pkg-config`, `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libxi-dev`, `libgl1-mesa-dev`
 
-## Быстрый старт (готовый архив)
-1. Распакуй `local-forge-0.3.0-beta.1-linux-x64.tar.gz`.
-2. `./setup.sh` — создаст `.venv` и поставит CPU-зависимости.
+## Quick start (ready archive)
+1. Unpack `local-forge-0.3.0-beta.1-linux-x64.tar.gz`.
+2. `./setup.sh` — creates `.venv` and installs the CPU dependencies.
 3. `./local-forge`
-4. Модели скачиваются во вкладке «Хаб»; в архив они не входят.
-5. Для Heretic: установи `uv` и запусти `./setup_heretic.sh`.
+4. Models are downloaded from the **Hub** tab; they are not included in the archive.
+5. For Heretic: install `uv` and run `./setup_heretic.sh`.
 
-## Сборка из исходников
+## Building from source
 ```bash
 sudo apt install -y build-essential pkg-config libxkbcommon-dev libwayland-dev \
   libx11-dev libxi-dev libgl1-mesa-dev python3-venv
@@ -23,12 +23,11 @@ cargo build --release
 ```
 
 ## llama_bin
-GGUF-чату нужен `llama_bin/llama-server`. Возьми Linux-сборку llama.cpp
-(`llama-*-bin-ubuntu-x64.zip`) и распакуй содержимое `build/bin/` в `llama_bin/`,
-либо собери llama.cpp сам.
+GGUF chat needs `llama_bin/llama-server`. Take a Linux llama.cpp build
+(`llama-*-bin-ubuntu-x64.zip`) and unpack the contents of `build/bin/` into
+`llama_bin/`, or build llama.cpp yourself.
 
-## Ограничения беты
-- CPU-сборка; CUDA не входит.
-- Публичный API использует ключ `1` без HTTPS — только Radmin VPN/закрытая сеть.
-- Модели и датасеты в репозиторий/архив не входят.
-
+## Beta limitations
+- CPU build; CUDA is not included.
+- The public API uses key `1` without HTTPS — Radmin VPN / closed network only.
+- Models and datasets are not included in the repository/archive.

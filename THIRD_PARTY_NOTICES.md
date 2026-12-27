@@ -1,4 +1,4 @@
-# Third-party notices / Сторонние компоненты
+# Third-party notices
 
 ## Heretic 2.1.0
 - License: AGPL-3.0-or-later

@@ -46,7 +46,7 @@ OpenCode -> http://127.0.0.1:8765/v1 -> opencode_proxy.py -> http://127.0.0.1:80
          },
          "models": {
            "current-activated": {
-             "name": "Local Forge — текущая модель",
+             "name": "Local Forge — current model",
              "limit": { "context": 32768, "output": 4096 }
            }
          }
@@ -59,13 +59,13 @@ OpenCode -> http://127.0.0.1:8765/v1 -> opencode_proxy.py -> http://127.0.0.1:80
    `opencode_local_forge.example.jsonc` in this folder is the same snippet.
    Adjust `limit.context` to the context you actually load in Local Forge.
 
-4. In Local Forge open **Настройки → API** once and enable the API on port
+4. In Local Forge open **Settings → API** once and enable the API on port
    `8000`. The proxy also tries to set `chat_api: true` in
    `%APPDATA%\LocalForge\settings.json` before launching the app, but a
    running instance must be changed in the UI.
 
 5. Send a message in OpenCode. The first request opens Local Forge if it is not
-   running. Select the model and CPU/GPU, press **Загрузить**, and the proxy
+   running. Select the model and CPU/GPU, press **Load**, and the proxy
    forwards the request when `/v1/models` becomes healthy.
 
 ## Options

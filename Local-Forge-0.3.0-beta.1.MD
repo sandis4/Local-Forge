@@ -1,457 +1,463 @@
-# Local Forge 0.3.0-beta.1 — журнал добавлений
+# Local Forge 0.3.0-beta.1 — change journal
 
-Здесь фиксируем всё, что добавляется в проект после публичной беты 0.2.0-beta.1.
-Формат: что добавлено, зачем, как включить и чем это ограничено.
-Журнал ведётся для текущей ветки разработки 0.3.0-beta.1; изменения
-0.2.0-beta.3 остаются ниже как история.
+This records everything added to the project after the 0.2.0-beta.1 public
+beta. Format: what was added, why, how to enable it, and what its limits are.
+The journal covers the current 0.3.0-beta.1 development branch; 0.2.0-beta.3
+changes remain below as history.
 
-Дата начала: 2026-11-28.
-
----
-
-## 1. Выбор модели без автозапуска
-
-### Что было
-Выбор модели в меню чата сразу отправлял `load` в движок. Поменять
-контекст, потоки, KV-кэш или адаптер до загрузки было нельзя.
-
-### Что стало
-- Выбор модели только запоминает её и переводит чат в состояние `Unloaded`.
-- Старый движок при смене модели гасится, чтобы статус `Ready` не относился
-  к уже другой модели и чтобы освободить RAM.
-- В строке композера появляется кнопка **«Загрузить модель»**.
-- В диалоге **«Параметры»** по-прежнему есть кнопка «Загрузить модель» —
-  можно сначала поменять настройки, потом загрузить.
-- Хаб → «Использовать модель» идёт через тот же путь (`Chat::select_model`).
-- Пока идёт загрузка/генерация/агент, смена модели игнорируется.
-
-### Файлы
-- `src/chat.rs` — `select_model()`, `unload()`, кнопка загрузки.
-- `src/gui.rs` — хаб использует `select_model()`.
-- `src/i18n.rs` — подсказка «Выбери модель сверху.»
-- тест `selecting_model_waits_for_explicit_load`.
+Start date: 2026-11-28.
 
 ---
 
-## 2. Экспериментальный ленивый режим MoE (Gemma 4 E2B и подобные)
+## 1. Model selection without auto-load
 
-### Идея
-Как Edge0 (стриминговый MoE-инференс): не держать в RAM веса всех экспертов. На каждом слое роутер
-выбирает top-k экспертов, и только их веса читаются из safetensors на диск-
-запросах. Остальные эксперты остаются только на SSD. Прочитанные веса
-попадают в ограниченный LRU-кэш; старые вытесняются.
+### Before
+Picking a model in the chat menu immediately sent `load` to the engine.
+Context, threads, KV cache and adapter could not be changed before loading.
 
-**Это сознательно экспериментальный режим:** много мелких чтений с SSD,
-page cache и CPU работают на пределе. Цель — проверить сам подход и получить
-рабочую основу; предсказание следующих экспертов (как обученный роутер в
-Edge0) пока не реализовано.
+### After
+- Selecting a model only remembers it and sets the chat to `Unloaded`.
+- The old engine is shut down when the model changes, so a `Ready` status
+  cannot refer to a different model and RAM is freed.
+- A **“Load model”** button appears in the composer row.
+- The **“Parameters”** dialog still has a “Load model” button — change
+  settings first, then load.
+- Hub → “Use model” goes through the same path (`Chat::select_model`).
+- While a model is loading, generating or running an agent, switching models
+  is ignored.
 
-### Как включить
-**Настройки → Чат → «MoE: грузить только используемые эксперты (эксперимент)»**
-или в чате: **Параметры → тот же чекбокс**. Оба места меняют одно значение
-и сохраняют его.
+### Files
+- `src/chat.rs` — `select_model()`, `unload()`, the load button.
+- `src/gui.rs` — the hub uses `select_model()`.
+- `src/i18n.rs` — the “Pick a model above.” hint.
+- test `selecting_model_waits_for_explicit_load`.
 
-Настройка сохраняется в `%APPDATA%\LocalForge` (`chat_moe_lazy`).
-Применяется при следующей загрузке модели и работает для обоих путей:
-transformers (safetensors) и GGUF (llama.cpp).
+---
 
-Размер кэша экспертов — переменная окружения `LOCAL_FORGE_MOE_CACHE_MB`
-(по умолчанию ~25% свободной RAM, не больше 2048 МБ и не меньше 256 МБ).
+## 2. Experimental lazy MoE mode (Gemma 4 E2B and similar)
 
-### Что происходит технически
-1. GUI передаёт в `chat_engine.py` команду `load` с полем `"moe_lazy": true`.
-2. `TransformersBackend` передаёт флаг в `model_loader.load_model_auto(..., moe_lazy=True)`.
-3. Загрузчик проверяет конфиг (`num_experts`, `num_local_experts`,
-   `n_routed_experts`, `moe_intermediate_size` и т.п.).
-4. Модель строится на meta-устройстве, все **неэкспертные** веса
-   подставляются через mmap.
-5. Модули экспертов (`*Experts` с `gate_up_proj`/`down_proj` — Gemma 4 MoE,
-   Qwen2/3-MoE, Mixtral и т.п.) **не заполняются вообще**. Вместо этого их
-   `forward` подменяется на потоковый:
-   - считается тот же `top_k`, что и у штатного роутера;
-   - для каждого вызванного эксперта читается только его срез
-     `gate_up_proj[e]` / `down_proj[e]` (или отдельные
-     `gate_proj/up_proj/down_proj` в старом формате чекпоинта);
-   - математика слоя повторяет штатную (проверено сравнением логитов).
-6. Прочитанные веса кладутся в `_StreamExpertCache` — LRU с лимитом байт.
-   При переполнении старые тензоры удаляются и память освобождается.
-7. Если архитектура не опознана, включается старый запасной режим:
-   mmap + сброс страниц экспертов после генерации.
-8. В `info` события `ready` добавляются `moe_lazy: true` и `moe_stream: true`.
+### Idea
+Like Edge0 (streaming MoE inference): do not keep all expert weights in RAM.
+At each layer the router picks top-k experts, and only their weights are read
+from safetensors on demand. The remaining experts stay on SSD. Weights that
+were read go into a bounded LRU cache; old ones are evicted.
 
-### GGUF-ветка (Qwen3-MoE и другие MoE в GGUF)
-llama.cpp и так грузит GGUF через mmap и трогает только выбранных
-экспертов, поэтому здесь эксперимент другой:
-- при включённой настройке добавляется `--no-warmup` (прогрев не читает
-  веса всех экспертов на старте);
-- после каждого ответа вызывается сброс страниц:
-  - **Windows** — `EmptyWorkingSet` для процесса `llama-server`
-    (выгружает весь рабочий набор, не только экспертов);
-  - **Linux/macOS** — `posix_fadvise(POSIX_FADV_DONTNEED)` для файла GGUF
-    (сбрасывает page cache именно модели).
-- в статусе модели появляется пометка `MoE mmap`.
+**This is deliberately experimental:** many small SSD reads, the page cache
+and the CPU run at their limits. The goal is to test the approach and get a
+working base; predicting the next experts (like the trained router in Edge0)
+is not implemented yet.
 
-Проверено на существующем GGUF (Forge-1-E2B-Q4_K_M): загрузка без
-прогрева, два ответа подряд, сброс страниц между ними, процесс жив,
-RSS рабочего набора падает до ~0 МБ, повторная генерация работает.
+### How to enable
+**Settings → Chat → “MoE: load only the experts in use (experimental)”** or
+in chat: **Parameters → the same checkbox**. Both places change one value and
+save it.
 
-### Ограничения (важно)
-- Поддержаны архитектуры с модулем `*Experts` и `gate_up_proj`/`down_proj`.
-  Экзотические MoE с другой раскладкой пока идут по запасному пути.
-- Предсказания следующего набора экспертов нет: кэш прогревается только
-  фактическими вызовами. На первом токене и при смене темы будет много
-  чтений с SSD.
-- Режим несовместим с LoRA-адаптером (при адаптере автоматически
-  отключается) и с 4-bit GPU (bitsandbytes).
-- Не используется при обучении.
-- Работает с safetensors (transformers) и GGUF (llama.cpp). На Windows
-  GGUF-ветка выгружает весь рабочий набор `llama-server`, не только
-  экспертов; KV-кэш тоже уходит в pagefile — это самый тяжёлый вариант.
-- Скорость на реальной большой MoE-модели не измерялась; на CPU ожидаемо
-  медленно, зато RAM ограничен кэшем, а не числом экспертов.
+The setting is saved in `%APPDATA%\LocalForge` (`chat_moe_lazy`). It applies
+on the next model load and works for both paths: transformers (safetensors)
+and GGUF (llama.cpp).
 
-### Файлы
+The expert cache size is the `LOCAL_FORGE_MOE_CACHE_MB` environment variable
+(default ~25% of free RAM, no more than 2048 MB and no less than 256 MB).
+
+### What happens technically
+1. The GUI sends a `load` command with `"moe_lazy": true` to `chat_engine.py`.
+2. `TransformersBackend` passes the flag into
+   `model_loader.load_model_auto(..., moe_lazy=True)`.
+3. The loader checks the config (`num_experts`, `num_local_experts`,
+   `n_routed_experts`, `moe_intermediate_size`, etc.).
+4. The model is built on the meta device; all **non-expert** weights are
+   substituted through mmap.
+5. Expert modules (`*Experts` with `gate_up_proj`/`down_proj` — Gemma 4 MoE,
+   Qwen2/3-MoE, Mixtral, etc.) **are not populated at all**. Instead their
+   `forward` is replaced with a streaming one:
+   - the same `top_k` is computed as in the stock router;
+   - for each called expert only its slice `gate_up_proj[e]` / `down_proj[e]`
+     is read (or the separate `gate_proj/up_proj/down_proj` in the old
+     checkpoint format);
+   - the layer math repeats the stock one (verified by comparing logits).
+6. The weights read are put into `_StreamExpertCache` — an LRU with a byte
+   limit. On overflow old tensors are dropped and memory is freed.
+7. If the architecture is not recognized, the old fallback mode is used:
+   mmap + dropping expert pages after generation.
+8. The `ready` event `info` gains `moe_lazy: true` and `moe_stream: true`.
+
+### GGUF branch (Qwen3-MoE and other MoE in GGUF)
+llama.cpp already loads GGUF through mmap and touches only selected experts,
+so this experiment is different:
+- with the setting on, `--no-warmup` is added (warmup does not read the weights
+  of all experts at startup);
+- after each reply the pages are dropped:
+  - **Windows** — `EmptyWorkingSet` for the `llama-server` process
+    (evicts the whole working set, not just the experts);
+  - **Linux/macOS** — `posix_fadvise(POSIX_FADV_DONTNEED)` for the GGUF file
+    (drops the model's page cache specifically);
+- the model status gets a `MoE mmap` tag.
+
+Verified on the existing GGUF (Forge-1-E2B-Q4_K_M): loading without warmup,
+two replies in a row, page drop between them, the process stays alive, the
+working-set RSS drops to ~0 MB, the next generation works.
+
+### Limits (important)
+- Architectures with a `*Experts` module and `gate_up_proj`/`down_proj` are
+  supported. Exotic MoE with a different layout still use the fallback path.
+- There is no next-expert-set prediction: the cache warms up only from actual
+  calls. The first token and topic changes will read a lot from SSD.
+- The mode is incompatible with a LoRA adapter (automatically disabled when
+  an adapter is set) and with 4-bit GPU (bitsandbytes).
+- Not used in training.
+- Works with safetensors (transformers) and GGUF (llama.cpp). On Windows the
+  GGUF branch evicts the whole `llama-server` working set, not just experts;
+  the KV cache goes to the pagefile too — the heaviest variant.
+- Speed on a real large MoE model has not been measured; on CPU it is
+  expected to be slow, but RAM is bounded by the cache rather than the number
+  of experts.
+
+### Files
 - `python/model_loader.py` — `_is_moe_config()`, `_stream_specs()`,
   `_StreamExpertCache`, `_make_stream_forward()`, `trim_expert_pages()`
-  (запасной путь), параметр `moe_lazy`.
-- `python/chat_engine.py` — `TransformersBackend(moe_lazy=...)`, отключение
-  при LoRA, парсинг `moe_lazy` из команды `load`; `GgufBackend(moe_lazy=...)`,
-  `--no-warmup` и `_trim_pages()` после ответа.
-- `src/chat.rs` — поле `moe_lazy`, передача в `load`.
+  (fallback path), the `moe_lazy` parameter.
+- `python/chat_engine.py` — `TransformersBackend(moe_lazy=...)`, disabling
+  under LoRA, parsing `moe_lazy` from the `load` command;
+  `GgufBackend(moe_lazy=...)`, `--no-warmup` and `_trim_pages()` after a reply.
+- `src/chat.rs` — the `moe_lazy` field, passed into `load`.
 - `src/settings.rs` — `chat_moe_lazy`.
-- `src/gui.rs` — чекбокс в настройках и в «Параметрах» чата.
-- `src/i18n.rs` — RU/EN строки.
+- `src/gui.rs` — the checkbox in Settings and in the chat's Parameters.
+- `src/i18n.rs` — RU/EN strings.
 
-### Что дальше (кандидаты)
-- Предсказание следующего набора экспертов (обученный или эвристический
-  роутер) и асинхронный prefetch, как в Edge0.
-- Кэш с приоритетом «горячих» экспертов на слой, а не общий LRU.
-- Поддержка остальных раскладок MoE (DeepSeek, GPT-OSS, Llama 4 и т.п.).
-- Настройка размера кэша в GUI.
+### Next (candidates)
+- Next-expert-set prediction (a trained or heuristic router) and async
+  prefetch, like Edge0.
+- A per-layer “hot expert” cache instead of a global LRU.
+- Support for other MoE layouts (DeepSeek, GPT-OSS, Llama 4, etc.).
+- A cache size setting in the GUI.
 
 ---
 
-## 3. Корень проекта определяется вверх по папкам
+## 3. Project root detected upwards through folders
 
-### Что было
-Если запустить `target/release/local-forge.exe` из его папки, приложение
-считало рабочей папкой `target/release`. Проверка под железо показывала
-`models/gemma_base` и `database/train_all.jsonl` как отсутствующие, хотя
-они лежат в корне проекта.
+### Before
+Running `target/release/local-forge.exe` from its own folder made the app
+treat `target/release` as the working folder. The hardware check reported
+`models/gemma_base` and `database/train_all.jsonl` as missing although they
+were in the project root.
 
-### Что стало
-`workspace()` теперь ищет `models/` или `database/` не только в cwd и
-одной папке выше, а до 6 уровней вверх — и от cwd, и от папки с exe.
-Поэтому exe из `target/release` и exe в `Learning on CPU` одинаково
-находят корень проекта.
+### After
+`workspace()` now looks for `models/` or `database/` not only in cwd and one
+folder up, but up to 6 levels — both from cwd and from the exe folder. So the
+exe in `target/release` and the exe in `Learning on CPU` find the project root
+equally.
 
-Свежий exe дополнительно положен в привычное место
-`Learning on CPU/local-forge.exe`; старый (11.11.2026) сохранён как
+A fresh exe is also placed in the usual spot
+`Learning on CPU/local-forge.exe`; the old one (11.11.2026) is kept as
 `local-forge-11.11.2026.exe.bak`.
 
-### Файлы
-- `src/main.rs` — `find_project()`, обновлённый `workspace()`.
+### Files
+- `src/main.rs` — `find_project()`, updated `workspace()`.
 
 ---
 
-## 4. Потоковые эксперты при обучении (эксперимент, только LoRA)
+## 4. Streaming experts in training (experiment, LoRA only)
 
-### Что добавлено
-Тот же механизм, что в чате, теперь работает и в тренере:
-- чекбокс **«MoE: потоковые эксперты с SSD (эксперимент, только LoRA)»**
-  в блоке «Точность, память и железо»;
-- CLI-флаг `--moe_lazy` (main.py → TrainingConfig.moe_lazy);
-- загрузчик оставляет веса экспертов на диске, forward читает только
-  выбранных роутером.
+### Added
+The same mechanism as in chat now works in the trainer:
+- the **“MoE: stream experts from SSD (experimental, LoRA only)”** checkbox
+  in the “Precision, memory and hardware” block;
+- the `--moe_lazy` CLI flag (main.py → TrainingConfig.moe_lazy);
+- the loader keeps expert weights on disk, forward reads only the ones the
+  router selected.
 
-### Как работает backward
-Так как база заморожена (LoRA), веса экспертов не требуют градиента.
-Добавлен `_StreamLinear` (autograd.Function):
-- forward: `linear(x, W)`, W читается из кэша/с диска;
-- backward: W **не хранится в графе**, а читается заново, считается
-  только `grad_x = grad_out @ W`.
-Поэтому кэш остаётся ограниченным и при обучении, а не растёт от шага к шагу.
-Gradient checkpointing совместим — при рекомпьюте эксперты читаются ещё раз.
+### How backward works
+Since the base is frozen (LoRA), expert weights do not need gradients.
+`_StreamLinear` (an autograd.Function) was added:
+- forward: `linear(x, W)`, W is read from the cache or disk;
+- backward: W is **not kept in the graph**, it is read again, and only
+  `grad_x = grad_out @ W` is computed.
+So the cache stays bounded during training too instead of growing step by step.
+Gradient checkpointing is compatible — on recompute the experts are read again.
 
-### Ограничения
-- Только `tune_mode = "lora"`. При `full`/GaLore режим автоматически
-  выключается (веса экспертов остаются meta и не обучались бы).
-- Несовместим с `torch.compile` — при включении обоих режим выключается.
-- 4-bit GPU (QLoRA NF4) несовместим: включается обычная загрузка.
-- Каждый шаг читает экспертов с SSD: обучение будет **очень** медленным,
-  особенно с gradient checkpointing (двойное чтение). Это эксперимент.
-- Размер кэша — `LOCAL_FORGE_MOE_CACHE_MB` (как в чате).
+### Limits
+- `tune_mode = "lora"` only. With `full`/GaLore the mode is switched off
+  automatically (expert weights stay meta and would not train).
+- Incompatible with `torch.compile` — when both are on, the mode is disabled.
+- 4-bit GPU (QLoRA NF4) is incompatible: normal loading is used.
+- Every step reads experts from SSD: training will be **very** slow,
+  especially with gradient checkpointing (double reads). This is an experiment.
+- Cache size — `LOCAL_FORGE_MOE_CACHE_MB` (as in chat).
 
-### Проверка
-На мини-Qwen3-MoE (2 слоя, 8 экспертов, stacked-чекпоинт):
-- loss и градиенты LoRA-параметров при `moe_lazy=True` совпадают с обычной
-  загрузкой: `dloss = 0.0`, `grad maxdiff = 0.0`;
-- проверено и без checkpointing (grad по входам), и с gradient checkpointing;
-- один реальный шаг `loss.backward()` проходит, все LoRA-градиенты конечны.
+### Verification
+On a mini Qwen3-MoE (2 layers, 8 experts, stacked checkpoint):
+- loss and LoRA gradients with `moe_lazy=True` match normal loading:
+  `dloss = 0.0`, `grad maxdiff = 0.0`;
+- checked both without checkpointing (input gradients) and with gradient
+  checkpointing;
+- one real `loss.backward()` step passes, all LoRA gradients are finite.
 
-### Файлы
-- `python/model_loader.py` — `_StreamLinear`, потоковый forward.
-- `python/trainer.py` — проверки совместимости, передача `moe_lazy`.
+### Files
+- `python/model_loader.py` — `_StreamLinear`, streaming forward.
+- `python/trainer.py` — compatibility checks, passing `moe_lazy`.
 - `python/config.py` — `moe_lazy`.
 - `python/main.py` — `--moe_lazy`.
-- `src/main.rs` — поле `Launch.moe_lazy`, CLI и аргументы.
-- `src/gui.rs` — чекбокс в форме обучения, флаг-парсер.
-- `src/validate.rs` — зеркало настроек.
+- `src/main.rs` — the `Launch.moe_lazy` field, CLI and arguments.
+- `src/gui.rs` — the checkbox in the training form, flag parser.
+- `src/validate.rs` — settings mirror.
 
 ---
 
-## 5. Окно «Обязательные ресурсы» при старте
+## 5. “Required resources” window at startup
 
-### Зачем
-Python может оказаться не там, где ожидается: на этой машине весь Python
-лежал в venv Hermes-Agent, и после закрытия PyPath зависимости пропали.
-Раньше приложение просто не могло запустить движок. Теперь при старте GUI
-проверяет окружение в фоне и, если чего-то не хватает, открывает отдельное
-окно с просьбой установить ресурсы.
+### Why
+Python may not be where you expect: on this machine all Python lived in the
+Hermes-Agent venv, and after PyPath was closed the dependencies disappeared.
+Previously the app simply could not start the engine. Now at startup the GUI
+checks the environment in the background and, if something is missing, opens
+a separate window asking to install the resources.
 
-### Что проверяется
-`src/setup_check.rs` запускает `python -c` с `importlib.util.find_spec`
-(без импорта torch, быстро):
-- интерпретатор запускается;
-- есть модули `torch`, `transformers`, `peft`, `safetensors`, `psutil`;
-- если torch есть — импортируется и проверяется CUDA:
-  `torch.cuda.is_available()`, `torch.version.cuda`, имя GPU;
-- есть `llama_bin/llama-server(.exe)` для GGUF.
+### What is checked
+`src/setup_check.rs` runs `python -c` with `importlib.util.find_spec`
+(without importing torch, fast):
+- the interpreter starts;
+- the modules `torch`, `transformers`, `peft`, `safetensors`, `psutil` exist;
+- if torch exists — it is imported and CUDA is checked:
+  `torch.cuda.is_available()`, `torch.version.cuda`, the GPU name;
+- `llama_bin/llama-server(.exe)` exists for GGUF.
 
-### Что в окне
-- путь к найденному Python или ошибка запуска;
-- список отсутствующих модулей;
-- статус PyTorch CUDA: версия и имя GPU или предупреждение, что torch
+### What the window shows
+- the path to the found Python or the launch error;
+- a list of missing modules;
+- PyTorch CUDA status: version and GPU name, or a warning that torch is
   CPU-only;
-- предупреждение про llama-server;
-- кнопки: **Скачать Python** (python.org), **Установить зависимости**
-  (запускает `setup.bat` / `setup.sh` в отдельном терминале),
-  **Как включить GPU** (pytorch.org), **Проверить снова**,
-  **Открыть настройки**, **Закрыть**.
+- a llama-server warning;
+- buttons: **Download Python** (python.org), **Install dependencies** (runs
+  `setup.bat` / `setup.sh` in a separate terminal), **How to enable GPU**
+  (pytorch.org), **Check again**, **Open settings**, **Close**.
 
-Окно открывается и тогда, когда выбран GPU, а `torch.cuda.is_available()`
-вернул `false`.
+The window also opens when GPU is selected and `torch.cuda.is_available()`
+returned `false`.
 
-Проверка не блокирует запуск GUI: окно появляется после сплэша. Повторная
-проверка заново резолвит Python и видит `<ws>/.venv`, созданный setup-скриптом.
-Свой путь можно указать в Настройки → Пути (`python.txt` рядом с exe или
-поле Python).
+The check does not block the GUI start: the window appears after the splash.
+A repeated check resolves Python again and sees `<ws>/.venv` created by the
+setup script. A custom path can be set in Settings → Paths (`python.txt` next
+to the exe or the Python field).
 
-### Файлы
-- `src/setup_check.rs` — фоновая проверка.
-- `src/gui.rs` — `SetupState`, окно, кнопки, запуск setup.
-- `src/main.rs` — `resolve_python` теперь смотрит и `<ws>/.venv`.
-- `src/i18n.rs` — RU/EN строки.
+### Files
+- `src/setup_check.rs` — the background check.
+- `src/gui.rs` — `SetupState`, the window, buttons, starting setup.
+- `src/main.rs` — `resolve_python` now also looks at `<ws>/.venv`.
+- `src/i18n.rs` — RU/EN strings.
 
 ---
 
-## 6. Выбор CPU / GPU
+## 6. CPU / GPU selection
 
-### Что добавлено
-Общая настройка **Настройки → Устройство → Авто / CPU / GPU**. Одна на весь
-проект: применяется к чату и к обучению.
+### Added
+A shared setting **Settings → Device → Auto / CPU / GPU**. One for the whole
+project: it applies to chat and training.
 
-- **Авто** — для обучения CUDA, если доступна, иначе CPU; для чата CPU
-  (консервативно, чтобы 9B-модель не улетела в 8 ГБ VRAM).
-- **CPU** — принудительно CPU.
-- **GPU** — принудительно CUDA.
+- **Auto** — for training CUDA when available, otherwise CPU; for chat CPU
+  (conservative, so a 9B model does not run into 8 GB VRAM).
+- **CPU** — CPU forced.
+- **GPU** — CUDA forced.
 
-В карточке «Устройство» показывается статус CUDA (версия, имя GPU или
-«PyTorch CPU-only») и есть кнопка **«Проверить окружение»** — она заново
-запускает проверку из окна ресурсов.
+The “Device” card shows CUDA status (version, GPU name or “PyTorch CPU-only”)
+and has a **“Check environment”** button that re-runs the check from the
+resources window.
 
-CLI: `--device auto|cpu|cuda`; конфиг: `config.device`.
+CLI: `--device auto|cpu|cuda`; config: `config.device`.
 
-### Чат
-- transformers: при GPU модель после загрузки переносится `model.to("cuda")`;
-  если `torch.cuda.is_available() == False` — понятная ошибка с просьбой
-  поставить CUDA-сборку PyTorch/драйвер. MoE-стриминг на GPU отключается.
-- GGUF: если рядом с `llama-server` есть `ggml-cuda.dll`/`libggml-cuda.so`,
-  добавляется `-ngl 99`; иначе предупреждение и CPU (в релизе llama.cpp
-  CPU-сборка).
+### Chat
+- transformers: with GPU the model is moved with `model.to("cuda")` after
+  loading; if `torch.cuda.is_available() == False` — a clear error asking to
+  install a CUDA PyTorch build / driver. MoE streaming is disabled on GPU.
+- GGUF: if `ggml-cuda.dll`/`libggml-cuda.so` is next to `llama-server`,
+  `-ngl 99` is added; otherwise a warning and CPU (the release llama.cpp build
+  is CPU-only).
 
-### Обучение
-- `--device cuda` без CUDA → `SystemExit` (без тихого отката).
-- `--device cpu` — даже если CUDA есть.
-- mmap-модель на GPU не переносится: нужен `--quant4 on` или модель
-  меньше VRAM; тренер пишет это в лог.
+### Training
+- `--device cuda` without CUDA → `SystemExit` (no silent fallback).
+- `--device cpu` — even if CUDA is present.
+- An mmap model is not moved to GPU: `--quant4 on` or a model smaller than
+  VRAM is needed; the trainer logs this.
 
-### Ограничения
-- Нужна CUDA-сборка PyTorch (на Windows `pip install torch` обычно даёт
-  CUDA; Linux `setup.sh` ставит CPU-сборку — для GPU переустановить вручную).
-- Для GGUF нужна CUDA-сборка llama.cpp; текущий `llama_bin` — CPU.
-- Настройка «GPU» без драйвера/сборки не «схитрит» и не переключится молча
-  на CPU — будет ошибка.
+### Limits
+- A CUDA PyTorch build is required (on Windows `pip install torch` usually
+  gives CUDA; Linux `setup.sh` installs a CPU build — reinstall manually for
+  GPU).
+- For GGUF a CUDA llama.cpp build is required; the current `llama_bin` is
+  CPU-only.
+- The “GPU” setting without a driver/build does not “cheat” or silently fall
+  back to CPU — it errors.
 
-### Файлы
+### Files
 - `src/settings.rs` — `device`.
-- `src/gui.rs` — карточка «Устройство», передача в чат/обучение.
-- `src/chat.rs` — `device` в команде `load`.
+- `src/gui.rs` — the “Device” card, passing it to chat/training.
+- `src/chat.rs` — `device` in the `load` command.
 - `src/main.rs` — `Launch.device`, `--device`.
-- `python/config.py`, `python/main.py`, `python/trainer.py` — выбор устройства.
-- `python/chat_engine.py` — GPU в transformers и `-ngl` в GGUF.
+- `python/config.py`, `python/main.py`, `python/trainer.py` — device choice.
+- `python/chat_engine.py` — GPU in transformers and `-ngl` in GGUF.
 
 ---
 
-## 7. Поддержка GigaChat 4
+## 7. GigaChat 4 support
 
-### Что это за архитектура
-GigaChat 4 — гибридный MoE от Sber: 37B-A4B и 708B-A41B, 32/64 слоя,
-чередование Gated DeltaNet (GDN) и MLA с DeepSeek Sparse Attention (DSA),
-192/256 экспертов, 8 активных + 1 shared, контекст до 1M.
-HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и FP8.
+### What architecture it is
+GigaChat 4 is a hybrid MoE from Sber: 37B-A4B and 708B-A41B, 32/64 layers,
+Gated DeltaNet (GDN) and MLA with DeepSeek Sparse Attention (DSA) alternating,
+192/256 experts, 8 active + 1 shared, context up to 1M. HF checkpoints
+(`ai-sage/GigaChat4-*`) come with `trust_remote_code` and FP8.
 
-### Что добавлено
-- **HF/transformers:** `model_loader` теперь передаёт
-  `trust_remote_code=True` в `AutoConfig`/`AutoModelForCausalLM`
-  (`from_pretrained` и `from_config`). Это нужно для кастомного
-  `modeling_gigachat4.py`; без флага загрузка падала на неизвестной
-  архитектуре.
-- **GGUF:** собрана Windows CPU-сборка `llama-server` из draft PR
-  llama.cpp **#32767** (commit b7d68b6, ветка `pr-32767`). В бинаре есть
-  архитектура `gigachat4`; старый `llama_bin` сохранён как
-  `llama_bin-cpu-old`, новый — в `llama_bin/llama-server.exe`.
-- Для файлов с `gigachat` в имени автоматически добавляются:
+### Added
+- **HF/transformers:** `model_loader` now passes `trust_remote_code=True` to
+  `AutoConfig`/`AutoModelForCausalLM` (`from_pretrained` and `from_config`).
+  This is needed for the custom `modeling_gigachat4.py`; without the flag
+  loading failed on an unknown architecture.
+- **GGUF:** a Windows CPU build of `llama-server` from llama.cpp draft PR
+  **#32767** (commit b7d68b6, branch `pr-32767`). The binary knows the
+  `gigachat4` architecture; the old `llama_bin` is kept as
+  `llama_bin-cpu-old`, the new one is in `llama_bin/llama-server.exe`.
+- For files with `gigachat` in the name the engine automatically adds:
   `--jinja`, `--reasoning-format deepseek`, `-np 1`
-  (гибридные GDN-слои быстрее с одним слотом).
-- **VRAM-режим (Edge0-подход):** для GigaChat 4 и при включённом MoE-
-  чекбоксе всегда добавляется `--cpu-moe` (все веса экспертов остаются в
-  RAM/на диске; на GPU едут attention и плотные слои). После каждого ответа
-  страницы модели выгружаются, чтобы эксперты не накапливались в RAM.
-  С CUDA-сборкой llama.cpp это даёт `-ngl 99 --cpu-moe`: attention в VRAM,
-  эксперты в RAM/SSD. Текущий `llama_bin` — CPU-сборка, поэтому реально
-  работает CPU-путь, без VRAM.
-- Если сборка llama.cpp не знает `gigachat4`, движок пишет понятную
-  подсказку про PR #32767 вместо сухого `unknown model architecture`.
+  (hybrid GDN layers are faster with a single slot).
+- **VRAM mode (Edge0 approach):** for GigaChat 4 and with the MoE checkbox on,
+  `--cpu-moe` is always added (all expert weights stay in RAM/on disk;
+  attention and dense layers go to GPU). After each reply the model pages are
+  evicted so experts do not accumulate in RAM. With a CUDA llama.cpp build
+  this gives `-ngl 99 --cpu-moe`: attention in VRAM, experts in RAM/SSD. The
+  current `llama_bin` is a CPU build, so the CPU path runs in practice, no
+  VRAM.
+- If the llama.cpp build does not know `gigachat4`, the engine prints a clear
+  hint about PR #32767 instead of a bare `unknown model architecture`.
 
-### VRAM/SSD-политика
-- `LOCAL_FORGE_MOE_TRIM=auto|always|never` (default `auto`).
-  `auto` сбрасывает страницы только при RAM ≥90% или свободно <1.5 ГБ,
-  не чаще раза в минуту; `never` — никогда. Так SSD не перечитывает
-  экспертов после каждого ответа и меньше греется.
-- Новый `llama-server` (PR #32767 + патч) получил `POST /evict-experts`:
-  выгружает только host-тензоры `*_exps` через `OfferVirtualMemory`
-  (Windows) или `madvise(MADV_DONTNEED)` (Linux/macOS). KV-кэш, attention
-  и эмбеддинги остаются в памяти. Патч и инструкция — в
+### VRAM/SSD policy
+- `LOCAL_FORGE_MOE_TRIM=auto|always|never` (default `auto`). `auto` drops
+  pages only when RAM ≥90% or free <1.5 GB, no more than once a minute;
+  `never` — never. This keeps SSD from re-reading experts after each reply
+  and heats less.
+- The new `llama-server` (PR #32767 + patch) got `POST /evict-experts`: it
+  evicts only host `*_exps` tensors through `OfferVirtualMemory` (Windows) or
+  `madvise(MADV_DONTNEED)` (Linux/macOS). The KV cache, attention and
+  embeddings stay in memory. The patch and instructions are in
   `Learning on CPU/tools/llama-gigachat4/`.
-- GigaChat 4 всегда грузится с `--no-warmup`, чтобы старт не читал
-  веса всех экспертов с диска.
-- Размер кэша экспертов: `LOCAL_FORGE_MOE_CACHE_MB` (default ~25% RAM).
+- GigaChat 4 is always loaded with `--no-warmup`, so startup does not read
+  the weights of all experts from disk.
+- Expert cache size: `LOCAL_FORGE_MOE_CACHE_MB` (default ~25% RAM).
 
-### Ограничения
-- Поддержка в llama.cpp пока **draft PR**, не в stable/master. Официальные
-  сборки (и Linux CI, который скачивает официальный ubuntu-x64) GigaChat 4
-  **не загрузят** — нужна сборка из PR.
-- 37B FP8 ~40 ГБ, 708B — сотни ГБ; на 16 ГБ RAM / 8 ГБ VRAM не запустить.
-  Практический путь — GGUF Q4 37B (~23 ГБ) на машине с большим RAM/GPU.
-- Сборка llama.cpp сделана MinGW (GNU 16.2.0) с `_WIN32_WINNT=0x0A00`;
-  CUDA в неё не включена, только CPU.
-- MTP/DFlash2 speculative decoding не включались; только обычный инференс.
+### Limits
+- Support in llama.cpp is still a **draft PR**, not in stable/master. Official
+  builds (and the Linux CI, which downloads the official ubuntu-x64) will
+  **not load** GigaChat 4 — a build from the PR is needed.
+- 37B FP8 ~40 GB, 708B — hundreds of GB; not runnable on 16 GB RAM / 8 GB
+  VRAM. The practical path is GGUF Q4 37B (~23 GB) on a machine with more
+  RAM/GPU.
+- The llama.cpp build was made with MinGW (GNU 16.2.0) with
+  `_WIN32_WINNT=0x0A00`; CUDA is not included in it, CPU only.
+- MTP/DFlash2 speculative decoding was not enabled; plain inference only.
 
-### Проверка
+### Verification
 - `llama-server --version` → `1.0.0-dev (build 1501, commit b7d68b6e)`.
-- В бинаре найдена строка `gigachat4`.
-- Новая сборка проверена на существующем dense GGUF
-  (`Forge-1-E2B-Q4_K_M`): health 200, генерация работает.
-- Сама GigaChat 4 не скачивалась (23 ГБ для 37B Q4 и требования к RAM);
-  загрузка архитектуры не проверялась вживую.
+- The string `gigachat4` was found in the binary.
+- The new build was checked on the existing dense GGUF
+  (`Forge-1-E2B-Q4_K_M`): health 200, generation works.
+- GigaChat 4 itself was not downloaded (23 GB for 37B Q4 and the RAM
+  requirements); loading the architecture was not tested live.
 
 ---
 
-## 8. Эксперимент CPU+GPU при обучении (`--cpuandgpu`)
+## 8. CPU+GPU experiment in training (`--cpuandgpu`)
 
-### Что это
-Флаг `--cpuandgpu` (и чекбокс «CPU+GPU: часть слоёв на GPU, часть на CPU»
-в блоке «Точность, память и железо») раскладывает модель через
-`accelerate.device_map`: часть слоёв остаётся на CPU, часть едет в GPU.
-Батч идёт по слоям последовательно; это **не** два одновременных форварда,
-а конвейер с передачей активаций между устройствами.
+### What it is
+The `--cpuandgpu` flag (and the “CPU+GPU: some layers on GPU, some on CPU”
+checkbox in the “Precision, memory and hardware” block) splits the model
+through `accelerate.device_map`: some layers stay on CPU, some go to GPU.
+The batch goes through the layers sequentially; this is **not** two
+simultaneous forwards, but a pipeline with activations passed between
+devices.
 
-### Как выбирается раскладка
-- GPU-бюджет: ~85% свободной VRAM на момент загрузки;
-- CPU-бюджет: ~80% доступной RAM;
-- `device_map="auto"` + `max_memory`, `USE_HUB_KERNELS=NO`
-  (на Windows нет triton, а hub-ядра liger не нужны для device_map).
+### How the split is chosen
+- GPU budget: ~85% of free VRAM at load time;
+- CPU budget: ~80% of available RAM;
+- `device_map="auto"` + `max_memory`, `USE_HUB_KERNELS=NO` (no triton on
+  Windows, and liger hub kernels are not needed for device_map).
 
-### Ограничения
-- Только LoRA. При `tune_mode != "lora"`, `torch.compile`, включённом
-  MoE-стриминге или `device=cpu` режим автоматически выключается.
-- Нужна CUDA-сборка PyTorch. 4-bit/quant4 с split не используется.
-- Медленнее чистой GPU, быстрее CPU — полезен, когда модель не влезает
-  в VRAM.
-- Resume/checkpoint с mixed-device весами — экспериментально.
+### Limits
+- LoRA only. With `tune_mode != "lora"`, `torch.compile`, MoE streaming on or
+  `device=cpu` the mode is switched off automatically.
+- A CUDA PyTorch build is required. 4-bit/quant4 with split is not used.
+- Slower than pure GPU, faster than CPU — useful when the model does not fit
+  into VRAM.
+- Resume/checkpoint with mixed-device weights is experimental.
 
-### Замер (случайная Qwen3 1.64B, LoRA, 1 шаг, bf16)
-| Режим | Время шага |
+### Measurement (random Qwen3 1.64B, LoRA, 1 step, bf16)
+| Mode | Step time |
 |---|---|
-| CPU-only | 1.56–1.78 с |
-| GPU-only | 0.12–0.19 с |
-| Ручной split 50/50 | 0.99 с |
-| accelerate split, GPU-бюджет 2 ГиБ | 0.50 с |
+| CPU-only | 1.56–1.78 s |
+| GPU-only | 0.12–0.19 s |
+| Manual split 50/50 | 0.99 s |
+| accelerate split, GPU budget 2 GiB | 0.50 s |
 
-Вывод: split даёт ~1.5–3x к CPU, но в 3–8 раз медленнее чистой GPU.
-Поэтому флаг имеет смысл только при нехватке VRAM.
+Conclusion: the split is ~1.5–3x faster than CPU, but 3–8 times slower than
+pure GPU. So the flag only makes sense when VRAM is short.
 
-### Файлы
+### Files
 - `python/config.py` — `cpuandgpu`.
 - `python/main.py` — `--cpuandgpu`.
-- `python/model_loader.py` — ветка `device_map` + `max_memory`.
-- `python/trainer.py` — проверки совместимости, `_place_model` для split.
-- `src/main.rs`, `src/gui.rs` — флаг и чекбокс.
+- `python/model_loader.py` — the `device_map` + `max_memory` branch.
+- `python/trainer.py` — compatibility checks, `_place_model` for the split.
+- `src/main.rs`, `src/gui.rs` — the flag and the checkbox.
 
 ---
 
-## 9. Hub-ядра transformers и stop во время загрузки
+## 9. transformers hub kernels and stop during loading
 
-- В `main.py`, `trainer.py`, `chat_engine.py` и `model_loader.py` до
-  импорта transformers выставляется `USE_HUB_KERNELS=NO`.
-  Иначе transformers 5.x на CUDA подтягивает `kernels-community/activation`
-  и liger-ядра, спамит
+- In `main.py`, `trainer.py`, `chat_engine.py` and `model_loader.py`,
+  `USE_HUB_KERNELS=NO` is set before importing transformers. Otherwise
+  transformers 5.x on CUDA pulls `kernels-community/activation` and liger
+  kernels, spams
   `WARNING:kernels._internals._versions:You are using version 1 ...`
-  и может надолго залипнуть на инициализации — выглядит как «обучение не
-  начинается».
-- `_start_listener()` теперь вызывается в начале `train()`, до загрузки
-  модели. `stop`/`pause`, отправленные во время долгого load, больше не
-  игнорируются: после загрузки тренер видит `stop_requested` и выходит
-  без обучения.
+  and can hang for a long time during initialization — it looks like
+  “training does not start”.
+- `_start_listener()` is now called at the start of `train()`, before loading
+  the model. `stop`/`pause` sent during a long load are no longer ignored:
+  after loading the trainer sees `stop_requested` and exits without training.
 
 ---
 
-## 10. GPU-обучение на 8 ГБ: QLoRA 4-bit
+## 10. GPU training on 8 GB: 4-bit QLoRA
 
-Для Gemma 4 E2B (10.2 ГБ bf16) на RTX 5050 Laptop 8 ГБ проверен путь
-`--device cuda --quant4 auto`:
+For Gemma 4 E2B (10.2 GB bf16) on an RTX 5050 Laptop 8 GB the path
+`--device cuda --quant4 auto` was verified:
 
-- `bitsandbytes 0.50.2` (Windows wheel) + CUDA-сборка PyTorch 2.11/cu128;
-- загрузка NF4: ~16 с, **6.74 ГБ VRAM** (включая буферы), RAM процесса
-  ~1.6 ГБ;
-- AMP для QLoRA отключён (bnb считает в bf16), GradScaler не нужен;
-- 3 шага обучения прошли, loss печатается, LoRA-адаптер сохраняется.
+- `bitsandbytes 0.50.2` (Windows wheel) + CUDA PyTorch 2.11/cu128;
+- NF4 loading: ~16 s, **6.74 GB VRAM** (including buffers), process RAM
+  ~1.6 GB;
+- AMP is off for QLoRA (bnb computes in bf16), GradScaler is not needed;
+- 3 training steps passed, loss is printed, the LoRA adapter is saved.
 
-Это и есть практический GPU-аналог «mmap» для нехватки VRAM: веса лежат
-в 4-bit в VRAM, а не целиком в bf16. `--cpuandgpu` для такой модели хуже —
-он грузит все веса через `from_pretrained` и раскладывает слои.
+This is the practical GPU analogue of “mmap” when VRAM is short: weights sit
+in 4-bit in VRAM instead of fully in bf16. `--cpuandgpu` is worse for such a
+model — it loads all weights through `from_pretrained` and splits the layers.
 
-Ограничения: 8 ГБ впритык; при OOM уменьши `--max_length` (например 512),
-`--batch_size 1`, включи gradient checkpointing (по умолчанию включён).
+Limits: 8 GB is tight; on OOM reduce `--max_length` (for example 512),
+`--batch_size 1`, enable gradient checkpointing (on by default).
 
 ---
 
 ## 11. OpenCode bridge (MVP)
 
-Добавлен `python/opencode_proxy.py` — локальный OpenAI-совместимый прокси
-между OpenCode и Local Forge:
+`python/opencode_proxy.py` was added — a local OpenAI-compatible proxy between
+OpenCode and Local Forge:
 
-- OpenCode подключается к `http://127.0.0.1:8765/v1`;
-- `/v1/models` отдаёт `current-activated` сразу, без запуска модели;
-- на первом `/v1/chat/completions` прокси открывает `local-forge.exe`,
-  ждёт загрузку модели и пересылает запрос в Local Forge API (`:8000`);
-- стриминг SSE сохраняется;
-- при запуске без GUI правит `settings.json` (`chat_api=true`), чтобы API
-  включился после загрузки;
-- ключ фиксированный `1`, пороги и путь к exe настраиваются аргументами.
+- OpenCode connects to `http://127.0.0.1:8765/v1`;
+- `/v1/models` returns `current-activated` immediately, without starting the
+  model;
+- on the first `/v1/chat/completions` the proxy opens `local-forge.exe`,
+  waits for the model to load and forwards the request to the Local Forge API
+  (`:8000`);
+- SSE streaming is preserved;
+- when launched without a GUI it edits `settings.json` (`chat_api=true`) so
+  the API starts after loading;
+- the key is fixed `1`; ports and the exe path are configurable by arguments.
 
-Файлы: `python/OPENCODE_PROXY.md`,
+Files: `python/OPENCODE_PROXY.md`,
 `python/opencode_local_forge.example.jsonc`,
 `python/start_opencode_proxy.bat`.
 
@@ -459,53 +465,54 @@ HF-чекпоинты (`ai-sage/GigaChat4-*`) идут с `trust_remote_code` и
 
 ## 12. Qwen4 (Qwen4-35B-A3B)
 
-Добавлена поддержка архитектуры Qwen4.
+Qwen4 architecture support was added.
 
 **GGUF:**
 
-- `chat_engine` определяет `qwen4` в имени файла и включает:
+- `chat_engine` detects `qwen4` in the file name and enables:
   `--jinja`, `--reasoning-format deepseek`, `-np 1`, `--no-warmup`,
   `--cpu-moe`.
-- Ищет отдельную PLE/engram-таблицу рядом с моделью и в
-  `engram/ple/ngram`, передаёт её в `--ple` (сначала Q8_0, иначе BF16).
-- Текущий `llama_bin/llama-server.exe` знает `qwen4exp` и умеет `--ple`.
-- HF-модель разбита на два GGUF-шарда; Local Forge выбирает первый.
+- It looks for a separate PLE/engram table next to the model and in
+  `engram/ple/ngram`, and passes it in `--ple` (Q8_0 first, otherwise BF16).
+- The current `llama_bin/llama-server.exe` knows `qwen4exp` and supports
+  `--ple`.
+- The HF model is split into two GGUF shards; Local Forge picks the first.
 
 **Transformers:**
 
-- `transformers` поднят до `5.26.0`, добавлены `tiktoken` и `xgrammar`.
-- `model_loader` для Qwen4 берёт вложенный `text_config` и грузит
-  `Qwen4MoeForCausalLM` через `AutoModelForCausalLM`.
-- Ограничение: PLE/ngram-таблица Qwen4-35B-A3B ~90 ГБ и шардирована;
-  mmap-лоадер её не объединяет. Для 35B практический путь — GGUF;
-  transformers подходит для текстовых/малых Qwen4.
+- `transformers` raised to `5.26.0`, `tiktoken` and `xgrammar` added.
+- `model_loader` for Qwen4 takes the nested `text_config` and loads
+  `Qwen4MoeForCausalLM` through `AutoModelForCausalLM`.
+- Limitation: the PLE/ngram table of Qwen4-35B-A3B is ~90 GB and sharded; the
+  mmap loader does not merge it. For 35B the practical path is GGUF;
+  transformers suits text/small Qwen4.
 
 ---
 
-## 13. Вкладка «Инструкции»
+## 13. Guides tab
 
-Добавлена отдельная вкладка `Инструкции` (`Tab::Docs`) с встроенными
-пошаговыми материалами. Тексты лежат в `python/docs/*.ru.md` и `*.en.md`,
-встраиваются в exe через `include_str!` (`src/docs.rs`).
+A separate **Guides** tab (`Tab::Docs`) was added with built-in step-by-step
+material. The texts live in `python/docs/*.ru.md` and `*.en.md` and are
+embedded into the exe through `include_str!` (`src/docs.rs`).
 
-Первая инструкция — «Что делать, если на ноутбуке не работает NVIDIA GPU?».
-В карточке есть кнопка **«Проверить GPU и драйвер»**:
+The first guide is “What to do if the NVIDIA GPU does not work on a laptop?”.
+The card has a **“Check GPU and driver”** button:
 
-- `python/nvidia_check.py` находит NVIDIA GPU через WMI/PowerShell и
+- `python/nvidia_check.py` finds the NVIDIA GPU through WMI/PowerShell and
   `nvidia-smi`;
-- показывает установленную версию драйвера;
-- запрашивает последнюю версию для PCI Device ID в сервисе NVIDIA GFE;
-- показывает, актуален ли драйвер, и кнопку открытия официальной страницы.
+- shows the installed driver version;
+- queries the latest version for the PCI Device ID from the NVIDIA GFE service;
+- shows whether the driver is current and a button to open the official page.
 
-Проверка выполняется в фоне и не блокирует GUI.
+The check runs in the background and does not block the GUI.
 
 ---
 
-## 14. Подпись exe (локально)
+## 14. exe signing (local)
 
-`sign_exe.ps1` создаёт самоподписанный code-signing сертификат
-`CN=Local Forge Dev` в `Cert:\CurrentUser\My`, импортирует публичную часть
-в `CurrentUser\Root` и `TrustedPublisher` и подписывает:
+`sign_exe.ps1` creates a self-signed code-signing certificate
+`CN=Local Forge Dev` in `Cert:\CurrentUser\My`, imports the public part into
+`CurrentUser\Root` and `TrustedPublisher`, and signs:
 `Learning on CPU\local-forge.exe`, `target\release\local-forge.exe`,
 `llama_bin\llama-server.exe`.
 
@@ -514,58 +521,101 @@ powershell -ExecutionPolicy Bypass -File .\sign_exe.ps1 -Create -Trust
 Get-AuthenticodeSignature "Learning on CPU\local-forge.exe"
 ```
 
-Ограничения:
-- сертификат самоподписанный: другие машины/пользователи его не доверяют;
-- для публичного релиза нужен Authenticode-сертификат от CA;
-- после каждой пересборки exe подпись исчезает — подписывать заново;
-- подпись **не меняет** requestedExecutionLevel; манифест остаётся
+Limits:
+- the certificate is self-signed: other machines/users do not trust it;
+- a public release needs an Authenticode certificate from a CA;
+- the signature disappears after each exe rebuild — sign again;
+- signing **does not change** requestedExecutionLevel; the manifest stays
   `asInvoker`.
 
 ---
 
-## Проверка
+## Verification
 
-- `cargo test --all-targets` — 18 passed (на момент записи).
+- `cargo test --all-targets` — 18 passed (as of writing).
 - `python -m py_compile model_loader.py chat_engine.py` — OK.
-- Потоковый режим проверен на собранной мини-MoE (Qwen3-MoE, 8 экспертов,
-  2 слоя) в обоих форматах чекпоинта — упакованном 3D и по-экспертном:
-  логиты совпадают с обычной загрузкой (maxdiff ≤ 6e-8), кэш заполняется
-  и ограничен.
-- Обучение: loss и градиенты LoRA с потоковыми экспертами совпадают с
-  обычной загрузкой (dloss = 0, grad maxdiff = 0), в том числе при
-  gradient checkpointing.
-- На реальной большой MoE-модели скорость и RSS ещё не измерялись.
+- Streaming mode was checked on a built mini-MoE (Qwen3-MoE, 8 experts,
+  2 layers) in both checkpoint formats — packed 3D and per-expert: logits
+  match normal loading (maxdiff ≤ 6e-8), the cache fills and is bounded.
+- Training: loss and LoRA gradients with streaming experts match normal
+  loading (dloss = 0, grad maxdiff = 0), including with gradient checkpointing.
+- Speed and RSS on a real large MoE model have not been measured yet.
 
 ---
 
-## 15. Dory 2.0 (looped-модель NVIDIA)
+## 15. Dory 2.0 (NVIDIA looped model)
 
-### Что это
-NVIDIA-Nemotron-Labs-Dory2.0-4B — гибрид GDP + attention, у которого
-общий блок из 24 слоёв повторяется 1–4 раза (`n_recurrent_loops`).
-Attention-KV-кэш есть только у слоёв `*` (6 из 52 в этой модели);
-в режиме `last_loop` циклы делят один кэш (память как при одном цикле).
+### What it is
+NVIDIA-Nemotron-Labs-Dory2.0-4B is a GDP + attention hybrid whose shared
+block of 24 layers repeats 1–4 times (`n_recurrent_loops`). Attention KV cache
+exists only for `*` layers (6 of 52 in this model); in `last_loop` mode the
+loops share one cache (memory as with one loop).
 
-### Как добавлено
-- **llama.cpp:** ветка `shan18/llama.cpp`, `nemotron-academia`, commit
-  `c7a2009584dce855eb7dece379010e89f1ceb521`. Собрана Windows CPU-сборка
-  (MinGW/Ninja) → `llama_bin-dory2/` с MinGW runtime DLL.
-- **Выбор сборки:** `chat_engine.find_llama_server_for(arch)` читает
-  `general.architecture` из GGUF; `dory2`/`qwen4exp` → `llama_bin-dory2`,
-  `gigachat4` и остальные → `llama_bin`. Есть проверка, что бинарник знает
-  архитектуру (строка в файле), иначе понятная ошибка.
-- **Циклы:** `GgufBackend` принимает `dory_loops` и `dory_kv_mode`,
-  передаёт `--override-kv "dory2.num_loops=int:N,dory2.recurrent_kv_cache_mode=str:…"`.
-- **GUI:** в «Параметрах запуска» Dory-модели показываются «Циклов»
-  (из модели/1..max_loops) и «KV-кэш циклов»; настройки сохраняются в
-  `settings.json` (`chat_dory_loops`, `chat_dory_kv_mode`).
-- **Память:** оценка учитывает число циклов и `last_loop` (KV только
-  attention-слои по `layer_pattern`).
-- **Проверка:** Dory2.0-4B-Q4_K-small загружена, сервер ответил
-  `{"status":"ok"}`, чат вернул ответ; loops=2/3 и per_loop/last_loop
-  передаются в альфа-сервер, в статусе «Dory2 loops=N (mode)».
+### How it was added
+- **llama.cpp:** branch `shan18/llama.cpp`, `nemotron-academia`, commit
+  `c7a2009584dce855eb7dece379010e89f1ceb521`. A Windows CPU build was made
+  (MinGW/Ninja) → `llama_bin-dory2/` with MinGW runtime DLLs.
+- **Build selection:** `chat_engine.find_llama_server_for(arch)` reads
+  `general.architecture` from the GGUF; `dory2`/`qwen4exp` → `llama_bin-dory2`,
+  `gigachat4` and others → `llama_bin`. There is a check that the binary
+  knows the architecture (a string in the file), otherwise a clear error.
+- **Loops:** `GgufBackend` accepts `dory_loops` and `dory_kv_mode` and passes
+  `--override-kv "dory2.num_loops=int:N,dory2.recurrent_kv_cache_mode=str:…"`.
+- **GUI:** in Launch parameters Dory models show “Loops” (from model /
+  1..max_loops) and “Loop KV cache”; settings are saved in `settings.json`
+  (`chat_dory_loops`, `chat_dory_kv_mode`).
+- **Memory:** the estimate takes the loop count and `last_loop` into account
+  (KV only on attention layers via `layer_pattern`).
+- **Verification:** Dory2.0-4B-Q4_K-small loaded, the server answered
+  `{"status":"ok"}`, the chat returned a reply; loops=2/3 and
+  per_loop/last_loop are passed to the alpha server, the status shows
+  “Dory2 loops=N (mode)”.
 
-### Ограничения
-- Сборка CPU (как и прежняя); на Windows CUDA-сборка Dory не проверялась.
-- Селектор циклов виден только для модели с `architecture=dory2`.
-- Потолок циклов берётся из `dory2.loop_conditioning.max_loops` (4 у 4B).
+### Limits
+- CPU build (like the previous one); a CUDA Dory build was not tested on
+  Windows.
+- The loop selector is visible only for a model with `architecture=dory2`.
+- The loop ceiling comes from `dory2.loop_conditioning.max_loops` (4 for 4B).
+
+---
+
+## 16. Loaded models in Settings (after 0.3.0-beta.1)
+
+A **Loaded models** card in Settings shows what is in memory right now:
+
+- this Local Forge window: the chat model (ready / generating / loading) and
+  the training model when training is running;
+- Ollama models through `http://127.0.0.1:11434/api/ps` (name, size, VRAM,
+  context);
+- other `llama-server` / `llama-cli` processes (model from `-m`/`--model`,
+  PID, RSS, context, port);
+- other Local Forge training runs (`python main.py --model …`: model name,
+  PID, memory).
+
+The scanner is `python/loaded_models.py` (psutil), started by the GUI in a
+separate process via `src/loaded.rs` every 8 seconds while Settings is open;
+the refresh button starts it immediately. Own processes are filtered by the
+window PID and its ancestor chain so they are not duplicated; the Windows
+`.venv\Scripts\python.exe` launcher is merged with its worker. Polling does
+not block frames. An unavailable Ollama does not fail the whole scan.
+
+Commits: `94fbdfb`, `b19e45e`, `a6cc29d`.
+
+---
+
+## 17. Model load no longer hangs on the log file (after 0.3.0-beta.1)
+
+When `%TEMP%\local_forge_llama.log` could not be opened (for example an ACL
+denial or a previous server still holding it), the engine fell back to
+`tempfile.mkstemp`. On Windows, when the directory ACL denies writes while
+`os.access` reports it writable, mkstemp can retry billions of names; the
+engine's command loop thread blocked in that call forever, so the `load`
+command was never read and the model never started. This was the cause of
+“the model does not start” with no `LOAD` line in the chat log.
+
+The fix replaces mkstemp with a bounded loop of up to 8 of the engine's own
+unique names (`local_forge_llama_<pid>_<timestamp>_<n>.log`), then loads
+without a log. Verified with an unwritable and a missing TEMP directory:
+`llama-server` loads and the chat answers.
+
+Commit: `8ded749`.

@@ -1,368 +1,381 @@
-# Local Forge — чат и дообучение локальных моделей
+# Local Forge — chat and fine-tuning for local models
 
-Rust-приложение с интерфейсом в стиле **Material 3 (Material You)** — той же
-дизайн-системы, что на Pixel и в MUI. Обучение выполняет Python-движок
-(`python/`): приложение запускает его, показывает живой прогресс и шлёт команды
-(пауза/сохранение/стоп/профиль).
+A Rust app with a **Material 3 (Material You)** interface — the same design
+system as on Pixel and in MUI. Training runs in a Python engine (`python/`):
+the app starts it, shows live progress and sends commands
+(pause / save / stop / profile).
 
 ```bash
-local-forge run        # или просто двойной клик по local-forge.exe
+local-forge run        # or just double-click local-forge.exe
 ```
 
-Сборка `--release` — оконное приложение: двойной клик открывает окно без
-чёрной консоли. Рабочая папка берётся из `--project`, иначе — текущая, а если
-в ней нет `models/` и `database/` (двойной клик), то корень проекта рядом с exe.
+The `--release` build is a windowed app: a double-click opens the window
+without a black console. The working folder comes from `--project`, otherwise
+the current folder, and when it has no `models/` and `database/` (a
+double-click), the project root next to the exe.
 
-Python ищется как `python.exe` по PATH (полный путь, не голая строка «python»:
-в корне проекта лежит пустой файл `python`, и Windows находил его первым).
-Переопределить можно через `--python` или файл `python.txt` рядом с exe
-(одна строка с путём к `python.exe`).
+Python is looked up as `python.exe` on PATH (a full path, not the bare string
+“python”: the project root contains an empty file named `python`, and Windows
+found that first). You can override it with `--python` or a `python.txt` file
+next to the exe (one line with the path to `python.exe`).
 
-## Экраны
+## Screens
 
-Слева — навигация в стиле M3: логотип, «Новый чат», **Чат** (главный экран),
-**Хаб моделей**, **Обучение**, **Настройки**, разделы «Проекты» и «Недавние»,
-карточка пользователя. Светлая тема по умолчанию, тёмная — переключателем.
+On the left is M3-style navigation: the logo, “New chat”, **Chat** (the main
+screen), **Model hub**, **Training**, **Settings**, the “Projects” and
+“Recent” sections, and a user card. Light theme by default, dark via the
+toggle.
 
-Python-процессы (чат-движок, llama.cpp, Hugging Face) запускаются с
-`CREATE_NO_WINDOW` — никаких консольных окон. Загрузка показывается
-индикатором в интерфейсе.
+Python processes (chat engine, llama.cpp, Hugging Face) are started with
+`CREATE_NO_WINDOW`, so no console windows appear. Loading is shown with an
+indicator in the UI.
 
-### Чат
+### Chat
 
-- Модели из `models/` (safetensors) и `models_gguf/` (GGUF). GGUF идёт через
-  **llama.cpp** (`llama_bin/llama-server.exe`): mmap-загрузка, KV-кэш между
-  репликами, потоковая выдача — это самый быстрый путь на CPU. Q4 предлагается
-  первым. Если сборка llama.cpp умеет `-fa`, flash attention включается сам
-  (при отказе сервер перезапускается без него); потоки ограничены физическими
-  ядрами — SMT греет ноутбук, почти не ускоряя шаг.
-- **Модель может быть больше свободной RAM**: веса грузятся через mmap
-  (`--load-mode mmap`, `--fit off`), страницы подтягиваются с диска по мере
-  надобности — работать будет, но медленнее. Если llama.cpp всё же не смог
-  выделить память, контекст автоматически уменьшается вдвое и ставится
-  меньший batch; в статусе видно, что происходит.
-- **Разбитый GGUF** (`имя-00001-of-00003.gguf`) показывается одной моделью:
-  в список попадает первый шард, остальные llama.cpp подхватывает сам.
-- Если файл неполный или несовместимый, чат пишет это прямо: «нет нужных
-  тензоров, перекачай модель целиком», а не общее «не хватает памяти».
-- LoRA-адаптер из любой папки `output*/`: подключается к базовой модели.
-  Для safetensors-моделей используется transformers + `model_loader`
-  (mmap/offload, чтобы не упасть по RAM).
-- Параметры запуска (раскрывающийся блок): контекст, **тип KV-кэша**
-  (f16 / q8_0 / q4_0), потоки, максимум токенов, temperature.
-- **DFlash 2** (спекулятивное декодирование, GGUF через llama.cpp): в
-  «Параметрах запуска» переключатель «DFlash 2». Нужна draft-модель
-  (`DFlash`/`DFlash2` GGUF) рядом с основной: приложение ищет её
-  автоматически в `models_gguf/`, путь можно выбрать вручную. Движок
-  передаёт `--spec-type draft-dflash2 -md <черновик> --spec-draft-n-max 7`;
-  без draft-файла спекуляция молча не включается. Для GGUF нужна сборка
-  llama.cpp со `--spec-type`; для transformers DFlash 2 не применяется.
-- **Dory 2.0** (NVIDIA-Nemotron-Labs-Dory2.0-4B, looped-архитектура):
-  общий блок из 24 слоёв повторяется 1–4 раза; в «Параметрах запуска»
-  появляются «Циклов» и «KV-кэш циклов» (per_loop/last_loop, либо «из
-  модели»). Движок читает архитектуру из GGUF и сам выбирает сборку
-  `llama_bin-dory2/` (llama.cpp из ветки `shan18/nemotron-academia`,
-  commit c7a2009), передавая `--override-kv
+- Models from `models/` (safetensors) and `models_gguf/` (GGUF). GGUF goes
+  through **llama.cpp** (`llama_bin/llama-server.exe`): mmap loading, a KV
+  cache across turns, streaming output — the fastest path on CPU. Q4 is
+  offered first. If the llama.cpp build supports `-fa`, flash attention is
+  enabled automatically (on failure the server restarts without it); threads
+  are capped at physical cores — SMT heats the laptop without speeding up the
+  step much.
+- **A model can be larger than free RAM**: weights are loaded through mmap
+  (`--load-mode mmap`, `--fit off`), pages are pulled from disk as needed —
+  it works, just slower. If llama.cpp still cannot allocate memory, the
+  context is halved automatically and a smaller batch is set; the status
+  shows what is happening.
+- **Split GGUF** (`name-00001-of-00003.gguf`) is shown as one model: the
+  first shard goes into the list, llama.cpp picks up the rest itself.
+- If a file is incomplete or incompatible, the chat says so directly: “the
+  required tensors are missing, re-download the whole model”, not a generic
+  “out of memory”.
+- LoRA adapter from any `output*/` folder: attached to the base model. For
+  safetensors models, transformers + `model_loader` is used (mmap/offload, so
+  it does not run out of RAM).
+- Launch parameters (a collapsible block): context, **KV cache type**
+  (f16 / q8_0 / q4_0), threads, max tokens, temperature.
+- **DFlash 2** (speculative decoding, GGUF via llama.cpp): a “DFlash 2”
+  toggle in Launch parameters. It needs a draft model (`DFlash`/`DFlash2`
+  GGUF) next to the main one: the app searches `models_gguf/` automatically,
+  and you can pick the path manually. The engine passes
+  `--spec-type draft-dflash2 -md <draft> --spec-draft-n-max 7`; without a
+  draft file speculation silently stays off. GGUF needs a llama.cpp build
+  with `--spec-type`; DFlash 2 does not apply to transformers.
+- **Dory 2.0** (NVIDIA-Nemotron-Labs-Dory2.0-4B, looped architecture):
+  a shared block of 24 layers repeats 1–4 times; “Loops” and “Loop KV cache”
+  (per_loop / last_loop, or “from model”) appear in Launch parameters. The
+  engine reads the architecture from the GGUF and picks the `llama_bin-dory2/`
+  build by itself (llama.cpp from `shan18/nemotron-academia`,
+  commit c7a2009), passing `--override-kv
   "dory2.num_loops=int:N,dory2.recurrent_kv_cache_mode=str:…"`.
-  Для обычных моделей и GigaChat 4 используется прежний `llama_bin/`.
-- **Оценка памяти** в «Параметрах запуска» и в шапке чата: веса + KV-кэш
-  (от слоёв/голов/контекста/KV-типа) + буфер compute, сравнивается со
-  свободной RAM или VRAM. Оценка кэшируется и обновляется в фоне, поэтому
-  GUI не тормозит; в проверке перед обучением такой же ориентир
-  (веса + активации + логиты) выводится отдельной строкой.
-- Потоковая выдача, кнопка «Стоп» и счётчик токенов в секунду.
-- Без модели на safetensors чат тоже работает — просто выбери GGUF.
+  Regular models and GigaChat 4 use the previous `llama_bin/`.
+- **Memory estimate** in Launch parameters and in the chat header: weights +
+  KV cache (from layers / heads / context / KV type) + compute buffers,
+  compared with free RAM or VRAM. The estimate is cached and updated in the
+  background, so the GUI stays responsive; the pre-training check shows a
+  similar figure (weights + activations + logits) on a separate line.
+- Streaming output, a “Stop” button and a tokens-per-second counter.
+- The chat also works without a safetensors model — just pick a GGUF.
 
-### Публичный API через Radmin VPN
+### Shared API over Radmin VPN
 
-В «Параметрах» чата включи **«Открыть доступ к текущей модели»**. API
-поднимется автоматически после загрузки модели и будет доступен по адресу
-`http://<IP>:<порт>/v1`, где IP по умолчанию берётся у адаптера Radmin VPN
-(поле «IP» можно заполнить вручную; пусто = авто).
+In the chat's “Parameters”, enable **“Share access to the current model”**.
+The API starts automatically after the model loads and is available at
+`http://<IP>:<port>/v1`, where the IP comes from the Radmin VPN adapter by
+default (the “IP” field can be filled manually; empty = auto).
 
-- ключ — всегда `1`: `Authorization: Bearer 1` (или `X-API-Key: 1`);
-- модель — `current-activated`;
-- клиенту отдаётся только имя загруженной модели в system-промпте, личность
-  и настройки Local Forge наружу не уходят;
-- поддержаны `GET /v1/models`, `POST /v1/chat/completions`, `stream: true`
+- the key is always `1`: `Authorization: Bearer 1` (or `X-API-Key: 1`);
+- the model is `current-activated`;
+- the client only receives the loaded model's name in the system prompt; the
+  Local Forge persona and settings never leave the machine;
+- supported: `GET /v1/models`, `POST /v1/chat/completions`, `stream: true`
   (SSE), CORS.
 
-Пример:
+Example:
 
 ```bash
 curl http://26.0.0.5:8000/v1/models -H "Authorization: Bearer 1"
 
 curl http://26.0.0.5:8000/v1/chat/completions \
   -H "Authorization: Bearer 1" -H "Content-Type: application/json" \
-  -d '{"model":"current-activated","messages":[{"role":"user","content":"Привет"}],"max_tokens":128}'
+  -d '{"model":"current-activated","messages":[{"role":"user","content":"Hello"}],"max_tokens":128}'
 ```
 
-С Python OpenAI SDK:
+With the Python OpenAI SDK:
 
 ```python
 from openai import OpenAI
 client = OpenAI(base_url="http://26.0.0.5:8000/v1", api_key="1")
 print(client.chat.completions.create(
     model="current-activated",
-    messages=[{"role": "user", "content": "Привет"}],
+    messages=[{"role": "user", "content": "Hello"}],
 ).choices[0].message.content)
 ```
 
-API живёт, пока открыт Local Forge и загружена модель; запросы к одной модели
-выполняются последовательно. Ключ `1` и отсутствие HTTPS — только для
-доверенной сети Radmin: не пробрасывай порт в интернет и разреши порт
-в брандмауэре Windows для Radmin VPN.
+The API runs while Local Forge is open and a model is loaded; requests to one
+model are processed sequentially. Key `1` and no HTTPS are for a trusted
+Radmin network only: do not forward the port to the internet, and allow the
+port in Windows Firewall for Radmin VPN.
 
-### Проекты
+### Projects
 
-В левом меню раздел **Проекты**: кнопка **+** открывает системный выбор папки
-(без консольного окна). Проект сразу становится активным, а его путь —
-папкой для агента. Повторный клик по строке переключает активный проект,
-крестик убирает его из списка (файлы на диске не трогаются). Список и активный
-проект сохраняются в настройках.
+The **Projects** section in the left menu: the **+** button opens the system
+folder picker (no console window). The project becomes active right away and
+its path becomes the agent folder. Clicking a row again switches the active
+project, the cross removes it from the list (files on disk are not touched).
+The list and the active project are saved in settings.
 
-### Режимы чата: Агент, Think, Web
+### Chat modes: Agent, Think, Web
 
-Агент — не отдельная вкладка, а переключатель под композером: тот же чат,
-но модель может выполнять действия. Рядом — Think и Web.
+Agent is not a separate tab but a toggle under the composer: the same chat,
+but the model can take actions. Think and Web sit next to it.
 
-- **Агент** — модель читает и правит файлы папки проекта, запускает команды и
-  продолжает, пока задача не сделана. Инструменты: `list_dir`, `read_file`,
-  `write_file`, `append_file`, `replace_in_file`, `run_command`, а с Web —
-  `web_search` и `web_fetch`; все файловые пути ограничены папкой проекта.
-  Ход работы показывается блоком прямо в ленте чата. Папка задаётся в кнопке
-  «Параметры» в шапке чата (по умолчанию — рабочая).
-- **Think** — если chat template модели умеет `enable_thinking`, включается
-  родной reasoning. Если родного режима нет (например, Gemma/Forge GGUF),
-  Local Forge просит модель оформить рассуждение в `<think>...</think>` и сам
-  разделяет поток: рассуждение уходит в свёрнутый блок, после `</think>` —
-  финальный ответ. Без включённого Think модель может рассуждать прямо в ответе.
-- **Web** — поиск перед ответом **и чтение страниц**: верхние ссылки
-  открываются, из HTML вытаскивается читаемый текст и вставляется в контекст
-  (сниппеты остаются только подсказкой). В агенте модель может сама вызывать
-  `web_fetch` для любой ссылки и читать страницу целиком, а не только описание.
-  Движки: **DuckDuckGo, Bing, Google, Яндекс** (выбор рядом с переключателем).
-  Google и Яндекс без API часто отдают капчу — тогда приложение честно пишет
-  об этом и показывает результаты Bing/DuckDuckGo. Никаких ключей и аккаунтов
-  не нужно; локальные/приватные адреса для `web_fetch` запрещены.
-- **Таймаутов нет**: HTTP-запрос к модели и `run_command` (до 15 минут) ждут
-  столько, сколько нужно. Долгая запись файла не обрывается.
-- Режимы сохраняются в `%APPDATA%\LocalForge\settings.json` и переживают
-  перезапуск; `--tab agent` открывает чат с уже включённым агентом.
+- **Agent** — the model reads and edits files in the project folder, runs
+  commands and keeps going until the task is done. Tools: `list_dir`,
+  `read_file`, `write_file`, `append_file`, `replace_in_file`,
+  `run_command`, and with Web — `web_search` and `web_fetch`; all file paths
+  are confined to the project folder. Progress is shown as a block right in
+  the chat feed. The folder is set in the “Parameters” button in the chat
+  header (the working folder by default).
+- **Think** — if the model's chat template supports `enable_thinking`,
+  native reasoning is enabled. Without a native mode (for example
+  Gemma/Forge GGUF), Local Forge asks the model to put reasoning in
+  `<think>...</think>` and splits the stream itself: reasoning goes to a
+  collapsed block, and after `</think>` comes the final answer. Without
+  Think enabled, the model may reason right inside the answer.
+- **Web** — search before answering **and page reading**: the top links are
+  opened, readable text is extracted from the HTML and inserted into the
+  context (snippets remain only as hints). In Agent mode the model can call
+  `web_fetch` for any link itself and read the whole page, not just the
+  description. Engines: **DuckDuckGo, Bing, Google, Yandex** (selected next
+  to the toggle). Google and Yandex often return a captcha without an API —
+  then the app says so and shows Bing/DuckDuckGo results. No keys or accounts
+  are needed; local/private addresses are blocked for `web_fetch`.
+- **No timeouts**: the HTTP model request and `run_command` (up to 15
+  minutes) wait as long as needed. A long file write is never cut off.
+- The modes are saved in `%APPDATA%\LocalForge\settings.json` and survive a
+  restart; `--tab agent` opens the chat with the agent already enabled.
 
-### Хаб моделей
+### Model hub
 
-Лента **Discover** собирается из трёх секций, и в ней остаются **только GGUF** —
-такие модели реально скачиваются списком файлов и запускаются в чате:
+The **Discover** feed is built from three sections, and it keeps **GGUF
+only** — those models can actually be downloaded as a list of files and run
+in the chat:
 
-1. **Свежие релизы автора** — до трёх последних GGUF с Hugging Face. Автор
-   задаётся в настройках (по умолчанию `YoSaNoo`), рядом с ником — синяя
-   галочка, чтобы было видно, что это тот самый аккаунт.
-2. **Кванты** — переключается в настройках:
-   - «Под железо» (по умолчанию) — свежие GGUF от Unsloth; приложение читает
-     размеры шардов (`-00001-of-000NN`), складывает их в реальный вес кванта
-     и берёт лучший по качеству, который влезает в бюджет. Бюджет считается по
-     свободной RAM и числу потоков CPU (примерно 1.25 ГБ на поток), в шапке
-     видно `RAM свободно / всего` и `CPU`.
-   - «Unsloth» — просто три последних GGUF-репозитория Unsloth.
-3. **Популярное на Hugging Face** — по скачиваниям, тоже только GGUF.
+1. **Fresh author releases** — up to three latest GGUF from Hugging Face. The
+   author is set in settings (default `YoSaNoo`), with a blue checkmark next
+   to the name so you can see it is the right account.
+2. **Quants** — switched in settings:
+   - “Fit your hardware” (default) — fresh GGUF from Unsloth; the app reads
+     shard sizes (`-00001-of-000NN`), adds them up to the real quant weight
+     and takes the best-quality one that fits the budget. The budget is
+     computed from free RAM and the CPU thread count (about 1.25 GB per
+     thread); the header shows `RAM free / total` and `CPU`.
+   - “Unsloth” — just the three latest Unsloth GGUF repositories.
+3. **Popular on Hugging Face** — by downloads, GGUF only as well.
 
-- Шапка хаба закреплена: прокручиваются отдельно список слева и карточка
-  справа, поэтому заголовок, поиск и переключатели не уезжают, а файл/README
-  не наезжают друг на друга.
-- Строка результата: логотип, имя (полное — во всплывающей подсказке), автор
-  с галочкой, квант и вес, лайки/скачивания и давность обновления. Новые
-  релизы помечены точкой.
-- Карточка справа: имя, автор с галочкой, цветные теги, метаданные
-  (обновлено, создано, лайки, скачивания, библиотека) и выбор **кванта**, как
-  в Unsloth: шарды `-00001-of-000NN` склеены в один вариант (`UD-IQ1_S`,
-  `Q4_K_M`, `BF16`…), у каждого показан суммарный вес. «Скачать» тянет все
-  шарды выбранного кванта; для репозиториев без GGUF остаётся выбор файла.
-- README рендерится как markdown: заголовки, списки, ссылки, код — ссылки
-  открываются в браузере.
-- Список файлов теперь включает `.gguf` (раньше расширение терялось, и
-  скачивание отвечало «нет подходящих файлов»). Скачивание сплит-квантов
-  проверено на репозитории с тремя шардами.
+- The hub header is pinned: the list on the left and the card on the right
+  scroll independently, so the title, search and switches stay put and the
+  file/README never overlap.
+- A result row: logo, name (full name in the tooltip), author with a
+  checkmark, quant and weight, likes/downloads and update age. New releases
+  are marked with a dot.
+- The right card: name, author with a checkmark, coloured tags, metadata
+  (updated, created, likes, downloads, library) and **quant** selection, as in
+  Unsloth: `-00001-of-000NN` shards are merged into one option (`UD-IQ1_S`,
+  `Q4_K_M`, `BF16`…), each showing the total weight. “Download” pulls all
+  shards of the selected quant; for repositories without GGUF, file selection
+  remains.
+- README renders as markdown: headings, lists, links, code — links open in
+  the browser.
+- The file list now includes `.gguf` (the extension used to be lost and
+  downloading answered “no suitable files”). Downloading split quants was
+  tested on a repository with three shards.
 
-### Обучение
+### Training
 
-Слева — полная настройка, справа — **«Предпросмотр запуска»**: модель, датасет,
-метод, LoRA r, контекст, batch/accum, LR, оптимизатор, оборудование, свободная
-RAM и статус проверки. Внизу — «Проверить» и «Начать обучение».
+On the left is the full setup, on the right **“Launch preview”**: model,
+dataset, method, LoRA r, context, batch/accum, LR, optimizer, hardware, free
+RAM and check status. At the bottom are “Check” and “Start training”.
 
-1. **Настройки — полный конфиг обучения.** Модель, датасет, валидация,
-   identity, папка сохранения; эпохи, LR, grad norm, warmup, контекст,
-   сэмплы, batch, grad accumulation, шаг сохранения; LoRA r/alpha/LoRA+,
-   режим lora/full; профиль нагрузки, оптимизатор, dtype, AMP и AMP dtype,
-   gradient checkpointing, QLoRA, LISA; length grouping / packing / кэш;
-   дистилляция KD (soft-targets учителя); репетиция, KL-якорь, SFT/ORPO;
-   экспертные флаги (attn, Liger, compile, доп. аргументы). Пустое поле =
-   «пусть решает автоплан main.py». Значения при старте подставляются из
-   автоплана под твоё железо.
-2. **Своя команда.** Сверху можно вставить строку вида
-   `python main.py --model models/gemma_base --epochs 2 --packing` — флаги
-   разберутся и заполнят форму (поддерживаются родные имена main.py,
-   а также `--data`/`--out`). Незнакомые флаги уходят в «доп. аргументы»,
-   после применения сразу запускается проверка под железо. Автоплан при этом
-   не перетирает введённые значения.
-3. **Обучение** — шаг/всего, прогресс-бар, ETA, карточки loss / LR / RAM /
-   потоки / профиль, журнал, панель управления снизу.
-4. **Готово** — итог, путь к адаптерам, кнопки «Открыть папку» и «Ещё раз».
+1. **Settings — the full training config.** Model, dataset, validation,
+   identity, output folder; epochs, LR, grad norm, warmup, context, samples,
+   batch, grad accumulation, save step; LoRA r/alpha/LoRA+, lora/full mode;
+   load profile, optimizer, dtype, AMP and AMP dtype, gradient
+   checkpointing, QLoRA, LISA; length grouping / packing / cache; KD
+   distillation (teacher soft targets); replay, KL anchor, SFT/ORPO; expert
+   flags (attn, Liger, compile, extra arguments). An empty field means “let
+   main.py's auto-plan decide”. On launch, values are filled in from the
+   auto-plan for your hardware.
+2. **Custom command.** At the top you can paste a line like
+   `python main.py --model models/gemma_base --epochs 2 --packing` — the
+   flags are parsed and fill the form (native main.py names are supported,
+   as well as `--data`/`--out`). Unknown flags go to “extra arguments”; after
+   applying, the hardware check runs right away. The auto-plan does not
+   overwrite the entered values.
+3. **Training** — step/total, progress bar, ETA, loss / LR / RAM / threads /
+   profile cards, a log, and a control panel at the bottom.
+4. **Done** — a summary, the path to the adapters, “Open folder” and “Try
+   again” buttons.
 
-Тема переключается между тёмной и светлой кнопкой в шапке.
+The theme toggles between dark and light with the button in the header.
 
-## Ускорение на CPU: что взято из colibri
+## CPU acceleration: what was borrowed from colibri
 
-colibri — C-движок для **MoE-моделей**: эксперты лежат на VRAM/RAM/диске,
-роутер решает, откуда читать, есть prefetch и int4. Для плотной Gemma через
-transformers это не применимо напрямую. Что перенесено по смыслу:
+colibri is a C engine for **MoE models**: experts live in VRAM/RAM/disk, the
+router decides where to read from, with prefetch and int4. For dense Gemma
+through transformers this does not apply directly. What was ported in spirit:
 
-- **GGUF + mmap через llama.cpp** — тяжёлая модель считается на CPU из
-  отображённого в память файла, без загрузки всех весов в RAM;
-- **KV-кэш между репликами** — llama-server не перечитывает историю;
-- **потоковая выдача** и остановка на полуслове;
-- **выбор квантизации** — Q4 вместо F16 там, где важна скорость;
-- для safetensors — mmap/offload из `model_loader` (тот же принцип «не держать
-  всё в RAM»).
+- **GGUF + mmap via llama.cpp** — a heavy model is computed on the CPU from a
+  memory-mapped file, without loading all weights into RAM;
+- **KV cache across turns** — llama-server does not re-read the history;
+- **streaming output** and stopping mid-word;
+- **quantization choice** — Q4 instead of F16 where speed matters;
+- for safetensors — mmap/offload from `model_loader` (the same “do not hold
+  everything in RAM” principle).
 
-Не перенесено: тиринг экспертов по устройствам, роутинг, MTP-спекудяция —
-это части конкретных MoE-движков, а не универсальные ручки.
+Not ported: expert tiering across devices, routing, MTP speculation — those
+are parts of specific MoE engines, not universal knobs.
 
-## Проверка перед запуском
+## Pre-launch check
 
-Перед обучением приложение запускает `python/forge_plan.py` — тот же код
-железа и планирования, что у тренера (`hardware.py`, `memory_plan.py`),
-и сверяет с ним каждую настройку:
+Before training, the app runs `python/forge_plan.py` — the same hardware and
+planning code as the trainer (`hardware.py`, `memory_plan.py`) — and checks
+every setting against it:
 
-- **пути**: модель и `*.safetensors`, токенизатор, датасет (первая строка JSON),
-  папка сохранения, ORPO-файл;
-- **память**: веса vs RAM/VRAM, оценка активаций по контексту и batch,
-  размер логитов (словарь × токены), режим disk-stream;
-- **контекст**: не больше `max_position_embeddings` модели, сравнение
-  с рекомендацией автоплана;
-- **точность**: bf16 на CPU (AVX512-BF16), fp16 на CPU, QLoRA без CUDA;
-- **фичи**: flash-attn, Liger, torch.compile без компилятора, ORPO + packing;
-- **данные**: средняя длина диалогов при packing (хватит ли на окно).
+- **paths**: model and `*.safetensors`, tokenizer, dataset (first JSON line),
+  output folder, ORPO file;
+- **memory**: weights vs RAM/VRAM, activation estimate from context and
+  batch, logits size (vocab × tokens), disk-stream mode;
+- **context**: not above the model's `max_position_embeddings`, compared
+  with the auto-plan recommendation;
+- **precision**: bf16 on CPU (AVX512-BF16), fp16 on CPU, QLoRA without CUDA;
+- **features**: flash-attn, Liger, torch.compile without a compiler, ORPO +
+  packing;
+- **data**: average dialogue length with packing (whether a window is enough).
 
-Результат — список с уровнями: ошибка / предупреждение / ок. **При ошибках
-кнопка «Начать обучение» не запускает процесс**, а показывает, что исправить.
-Если настройки изменились, перед запуском проверка выполняется заново.
+The result is a list with levels: error / warning / ok. **On errors the
+“Start training” button does not launch the process** and shows what to fix.
+If settings changed, the check runs again before launch.
 
-## Дизайн: Material You
+## Design: Material You
 
-Интерфейс оформлен в Material 3 (Material You): цветовая схема целиком
-выводится из одного seed-цвета, формы — тональные пилюли и карточки.
+The interface is Material 3 (Material You): the colour scheme is derived
+entirely from one seed colour, the shapes are tonal pills and cards.
 
-- `src/color.rs` — динамическая схема M3: primary/secondary/tertiary,
-  surface-контейнеры, inverse-роли. Тона 0–100, как в спецификации.
-- `src/theme.rs` — компоненты Material You: filled/tonal/outlined/text-кнопки —
-  пилюли 40 px с state-layer при наведении; segmented-кнопки и переключатель
-  52×32; чипы радиуса 8; карточки 20–24; диалоги 28; поля ввода — filled
-  `surface_container_highest` с нижним индикатором.
-- `src/gui.rs` — top app bar 56 px с круглым тональным знаком LF; navigation
-  drawer с пилюлей `secondary_container` у активного пункта; extended FAB
-  «Новый чат» `primary_container`; свотчи темы — круги 32 px.
-- Чат: тональная плашка, крупный заголовок 50 px, assist-чипы-подсказки
-  (клик подставляет текст в композер), пузыри с одним срезанным углом,
-  композер-капсула 28 и круглая FAB отправки.
-- Текст: Roboto Medium для заголовков и label, Roboto Mono — только для
-  метаданных. Шрифты встроены в exe (`assets/fonts/`), поэтому вид одинаков на
-  любой системе. Иконки — Material Symbols Rounded (подмножество 4 КБ, только
-  нужные глифы), а не самодельные штрихи.
+- `src/color.rs` — dynamic M3 scheme: primary/secondary/tertiary, surface
+  containers, inverse roles. Tones 0–100, as in the specification.
+- `src/theme.rs` — Material You components: filled/tonal/outlined/text
+  buttons — 40 px pills with a hover state layer; segmented buttons and a
+  52×32 switch; radius-8 chips; 20–24 cards; 28 dialogs; input fields —
+  filled `surface_container_highest` with a bottom indicator.
+- `src/gui.rs` — a 56 px top app bar with a round tonal LF mark; a
+  navigation drawer with a `secondary_container` pill on the active item; an
+  extended “New chat” FAB in `primary_container`; theme swatches — 32 px
+  circles.
+- Chat: a tonal badge, a 50 px headline, assist suggestion chips (a click
+  inserts the text into the composer), bubbles with one cut corner, a 28
+  composer capsule and a round send FAB.
+- Text: Roboto Medium for headings and labels, Roboto Mono only for
+  metadata. Fonts are embedded in the exe (`assets/fonts/`), so the look is
+  the same on any system. Icons are Material Symbols Rounded (a 4 KB subset
+  with only the needed glyphs), not hand-drawn strokes.
 
-## Что внутри
+## What's inside
 
 ```
-local-forge.exe      собранное приложение
-python/              копия движка дообучения (main.py, trainer.py, ...)
+local-forge.exe      the built app
+python/              a copy of the fine-tuning engine (main.py, trainer.py, ...)
 src/                 theme.rs, gui.rs, parse.rs, runner.rs, ...
 ```
 
-`python/` — снимок файлов из корня проекта на момент сборки. Если правишь
-движок в корне проекта, укажи его явно: `--engine "C:\...\Forge Learning AI"`.
+`python/` is a snapshot of the files from the project root at build time. If
+you edit the engine in the project root, point to it explicitly:
+`--engine "C:\...\Forge Learning AI"`.
 
-## Сборка
+## Building
 
 ```bash
 cargo build --release
 copy target\release\local-forge.exe .
 ```
 
-## Команды
+## Commands
 
 ```bash
-local-forge doctor                    # железо + автоплан
-local-forge run                       # окно настроек, затем обучение
-local-forge run --start               # сразу начать обучение
+local-forge doctor                    # hardware + auto-plan
+local-forge run                       # settings window, then training
+local-forge run --start               # start training right away
 local-forge checkpoints --out output_model
 ```
 
-Ключи `run`:
+`run` flags:
 
-| ключ | смысл |
+| flag | meaning |
 |---|---|
-| `--model`, `--data`, `--out` | модель, датасет, папка сохранения |
+| `--model`, `--data`, `--out` | model, dataset, output folder |
 | `--preset` | `game` / `work` / `max` / `turbo` |
-| `--max-samples`, `--max-length`, `--batch-size`, `--grad-accum` | как в main.py |
-| `--lora-r`, `--lora-alpha` | параметры LoRA |
-| `--group-by-length`, `--packing` | режимы padding |
-| `--kd`, `--kd-weight`, `--kd-top-k` | дистилляция: KL по top-k шансам учителя (нужен датасет с полем `soft`) |
-| `--start` | не показывать экран настроек |
-| `--tab chat\|agent\|train\|download\|settings` | с какой вкладки открыть |
-| `--theme light\|dark` | тема оформления |
-| `--plain` | без окна: транслировать вывод в терминал |
-| `--tui` | старый терминальный дашборд |
-| `--project`, `--engine`, `--python` | рабочие пути и интерпретатор |
-| `-- ...` | любые другие аргументы main.py как есть |
+| `--max-samples`, `--max-length`, `--batch-size`, `--grad-accum` | same as in main.py |
+| `--lora-r`, `--lora-alpha` | LoRA parameters |
+| `--group-by-length`, `--packing` | padding modes |
+| `--kd`, `--kd-weight`, `--kd-top-k` | distillation: KL over the teacher's top-k probabilities (needs a dataset with a `soft` field) |
+| `--start` | skip the settings screen |
+| `--tab chat\|agent\|train\|download\|settings` | which tab to open |
+| `--theme light\|dark` | colour theme |
+| `--plain` | no window: stream output to the terminal |
+| `--tui` | the old terminal dashboard |
+| `--project`, `--engine`, `--python` | working paths and interpreter |
+| `-- ...` | any other main.py arguments as-is |
 
-Если окно открыть нельзя (SSH/нет дисплея), приложение само переключается
-на терминальный режим.
+If the window cannot be opened (SSH/no display), the app switches to terminal
+mode by itself.
 
-### Дистилляция KD
+### KD distillation
 
-Для датасета от `distill/run_distill.py` бери `train_distill.kd.jsonl.gz`:
-в каждой строке лежит обычный диалог плюс `soft` — top-k шансы учителя.
-Включи в «Данные и режимы» галочку **«Дистилляция KD»**, задай вес KL
-(по умолчанию 0.5) и top-k (8). Packing в этом режиме отключается
-автоматически: soft-targets привязаны к позициям токенов.
+For a dataset from `distill/run_distill.py`, use `train_distill.kd.jsonl.gz`:
+each line holds a regular dialogue plus `soft` — the teacher's top-k
+probabilities. In “Data and modes”, tick **“KD distillation”**, set the KL
+weight (0.5 by default) and top-k (8). Packing is disabled automatically in
+this mode: soft targets are tied to token positions.
 
-Тренер переводит токены учителя в первый токен ученика, нормирует top-k
-и добавляет `KL(teacher || student)` к обычному CE. Работает поверх LoRA,
-LISA, AMP и CPU-обучения; в логе появляется `KD: ...`.
+The trainer maps teacher tokens to the student's first token, normalizes
+top-k and adds `KL(teacher || student)` to the regular CE. It works on top of
+LoRA, LISA, AMP and CPU training; `KD: ...` appears in the log.
 
-Важно про контекст: reasoning учителя часто длиннее `max_length`. В KD-режиме
-датасет сначала выбрасывает `<think>...</think>` и оставляет финальный ответ,
-а если и ответ не влезает — пропускает сэмпл (с предупреждением), чтобы не
-учиться на обрезке. Для длинных ответов подними «Контекст» до 1024–2048 или
-генерируй датасет с `--max-answer-tokens`. System prompt в distill-данных
-совпадает с промптом чата Local Forge.
+A note on context: teacher reasoning is often longer than `max_length`. In
+KD mode the dataset first drops `<think>...`</think> and keeps the final
+answer, and if the answer does not fit either, it skips the sample (with a
+warning) so it does not train on a truncation. For long answers, raise
+“Context” to 1024–2048 or generate the dataset with `--max-answer-tokens`.
+The system prompt in distill data matches the Local Forge chat prompt.
 
-## Управление во время обучения
+## Control during training
 
-| элемент | действие |
+| item | action |
 |---|---|
-| game / work / max / turbo | профиль нагрузки на лету (потоки — в пределах физических ядер) |
-| Пауза / Продолжить | пауза и возврат |
-| Сохранить | чекпоинт сейчас |
-| Стоп | корректно остановить и сохранить |
+| game / work / max / turbo | load profile on the fly (threads within physical cores) |
+| Pause / Resume | pause and resume |
+| Save | checkpoint now |
+| Stop | stop cleanly and save |
 
-В терминальном режиме (`--tui`) те же действия на клавишах: `1–4`, `p`, `s`,
-`t`, `x`/`q`, `Ctrl+C`.
+In terminal mode (`--tui`) the same actions are on keys: `1–4`, `p`, `s`, `t`,
+`x`/`q`, `Ctrl+C`.
 
-## Как это устроено
+## How it works
 
-1. Приложение собирает команду `python python/main.py ...` и запускает её
-   дочерним процессом в рабочей папке (`PYTHONUNBUFFERED=1`, чтобы вывод
-   не копился блоками).
-2. Два потока читают stdout/stderr; парсер достаёт шаг, loss, LR, RAM, эпоху,
-   план шагов и ошибки.
-3. GUI обновляется по каналу сообщений; кнопки пишут команды в stdin ребёнка.
-4. `doctor` запускает `hardware.py` + `memory_plan.py` и печатает автоплан.
+1. The app builds the command `python python/main.py ...` and runs it as a
+   child process in the working folder (`PYTHONUNBUFFERED=1`, so output is
+   not buffered in blocks).
+2. Two threads read stdout/stderr; the parser extracts step, loss, LR, RAM,
+   epoch, the step plan and errors.
+3. The GUI updates from a message channel; buttons write commands to the
+   child's stdin.
+4. `doctor` runs `hardware.py` + `memory_plan.py` and prints the auto-plan.
 
-## Отличие от Unsloth и MUI
+## How it differs from Unsloth and MUI
 
-Unsloth заменяет сам цикл обучения на Python. MUI — React-библиотека
-компонентов Material Design. Здесь обучение остаётся прежним
-(transformers + PEFT + torch), а Material-интерфейс и управление написаны
-на Rust: приложение не дублирует логику выбора настроек — её по-прежнему
-считает Python (`--auto`).
+Unsloth replaces the training loop itself with Python. MUI is a React
+component library for Material Design. Here training stays the same
+(transformers + PEFT + torch), while the Material interface and controls are
+written in Rust: the app does not duplicate the settings selection logic —
+Python still computes it (`--auto`).
