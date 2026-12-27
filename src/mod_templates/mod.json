@@ -1,0 +1,12 @@
+{
+  "id": "example-mcp",
+  "name": "Example MCP",
+  "version": "1.0.0",
+  "description": "Echo and local-time tools. Edit server.py to add your own tools.",
+  "enabled": true,
+  "mcp": {
+    "command": "{python}",
+    "args": ["server.py"],
+    "cwd": "."
+  }
+}

@@ -653,3 +653,39 @@ screen is visible the card requests a repaint every 2 s. There is no backfill:
 the history starts accumulating from the first run with this build.
 
 `cargo test`: 30 passed, 2 ignored.
+
+---
+
+## 19. Mods and MCP tools (after 0.3.0-beta.1)
+
+Local Forge Agent can now load **MCP mods** from the app-data `mods/` folder
+(`%APPDATA%\LocalForge\mods` on Windows). Each mod has a `mod.json` manifest
+and an MCP server that speaks JSON-RPC 2.0 over stdio. The server is started
+lazily when the agent runs; its tools are offered to the model as
+`mcp_<mod-id>__<tool>` and handled by `execute_tool`. The mod tool list is
+rebuilt before every agent step, and the manager reloads servers when
+`mod.json` or a top-level code file changes.
+
+Two ways to create a custom MCP:
+
+- **Manually:** **Settings → Mods and MCP → Create MCP example** writes
+  `example-mcp/mod.json` and a working Python server (echo + local_time);
+  the user edits it or writes any MCP server. `MODS.md` documents the manifest,
+  placeholders (`{python}`, `{mod_dir}`, env vars), tool naming and security.
+- **By asking the agent:** the built-in `create_mcp_tool` lets the agent write
+  `mods/<id>/mod.json` and a generated Python MCP server from a compact spec
+  (tool names, JSON Schema and Python handler bodies). The new tools appear on
+  the next agent step, including in the same run. The generated server is
+  compiled before writing; `overwrite=true` replaces an existing id.
+
+Files: `python/mods.py` (MCP client/manager, `create_mcp_tool`),
+`python/chat_engine.py` (agent tools, prompt, `execute_tool`, shutdown and
+Windows Job Object hook), `src/mods.rs` (mods list, folder, template creation),
+`src/gui.rs` (Settings card), `src/mod_templates/server.py` and
+`src/mod_templates/mod.json`, `MODS.md`.
+
+Verified: MCP `initialize`/`tools/list`/`tools/call` against the generated
+example, a fake two-step agent run that creates and then calls
+`mcp_calc__double` (returns 42), a real Forge-1-E2B agent run that creates
+`calc`/`double` and calls it (returns 42), and `cargo test` — 31 passed,
+2 ignored.

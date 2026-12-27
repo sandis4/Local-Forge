@@ -21,6 +21,7 @@ mod gui;
 mod i18n;
 mod loaded;
 mod memory;
+mod mods;
 mod models;
 mod parse;
 mod runner;

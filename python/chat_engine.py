@@ -47,6 +47,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import activity
+import mods
 
 # transformers 5.x: не тянуть hub-ядра (liger/triton) на Windows.
 os.environ.setdefault("USE_HUB_KERNELS", "NO")
@@ -701,8 +702,11 @@ AGENT_SYSTEM = (
     "do the work. Paths are relative to the project root. Long outputs are fine — "
     "take as long as you need, nobody will cut you off. If web tools are available, "
     "search for current facts, then open the most relevant URLs with web_fetch and "
-    "read the actual page text before answering; cite the URLs. When the task is "
-    "done, reply with a short summary and no tool calls."
+    "read the actual page text before answering; cite the URLs. Tools whose names "
+    "start with mcp_ come from user-installed MCP mods; call them like any other "
+    "tool when useful. You can create persistent MCP tools for yourself with "
+    "create_mcp_tool when the user asks; new tools become available on the next "
+    "agent step. When the task is done, reply with a short summary and no tool calls."
 )
 
 AGENT_TOOLS = [
@@ -748,6 +752,30 @@ AGENT_TOOLS = [
         "parameters": {"type": "object", "properties": {
             "command": {"type": "string"}},
             "required": ["command"]}}},
+    {"type": "function", "function": {
+        "name": "create_mcp_tool",
+        "description": (
+            "Create or replace a persistent Local Forge MCP tool (a mod) that "
+            "becomes available to you as mcp_<id>__<tool> on the next agent step "
+            "and in future chats. Use it when the user asks you to make your own "
+            "tool/capability. Each tool's `code` is the BODY of a Python function "
+            "(not a full def): `args` is the argument dict, and it should return "
+            "a string or a JSON-serializable value. Put imports inside the body. "
+            "The generated MCP server runs as a local subprocess with the user's "
+            "privileges; keep handlers focused."
+        ),
+        "parameters": {"type": "object", "properties": {
+            "id": {"type": "string", "description": "mod id (slug), e.g. 'weather'"},
+            "name": {"type": "string", "description": "human-readable mod name"},
+            "description": {"type": "string"},
+            "overwrite": {"type": "boolean", "description": "replace an existing mod with this id"},
+            "tools": {"type": "array", "items": {"type": "object", "properties": {
+                "name": {"type": "string"},
+                "description": {"type": "string"},
+                "parameters": {"type": "object", "description": "JSON Schema for the tool arguments"},
+                "code": {"type": "string", "description": "Python function body; receives args; returns text or JSON value"}
+            }, "required": ["name", "description", "parameters", "code"]}}
+        }, "required": ["id", "name", "description", "tools"]}}},
 ]
 
 
@@ -1119,6 +1147,12 @@ def execute_tool(name, args, root, web_engine="duckduckgo"):
             )
             out = (proc.stdout or "") + (proc.stderr or "")
             return proc.returncode == 0, ("код %d" % proc.returncode) + chr(10) + out[:20000]
+        if name == "create_mcp_tool":
+            return mods.create_tool(args)
+        if name.startswith("mcp_"):
+            result = mods.call_tool(name, args)
+            if result is not None:
+                return result
         return False, "неизвестный инструмент: %s" % name
     except Exception as e:  # noqa: BLE001
         return False, "ошибка: %s" % e
@@ -1822,12 +1856,19 @@ class GgufBackend:
             {"role": "user", "content": "Project root: %s%sTask: %s"
              % (root, chr(10), task)},
         ]
-        tools = list(AGENT_TOOLS) + (WEB_TOOLS if web else [])
+        base_tools = list(AGENT_TOOLS) + (WEB_TOOLS if web else [])
         steps = 0
         for step in range(max_steps):
             if should_stop():
                 break
             on_event({"ev": "thinking", "step": step + 1})
+            # Пересобираем список инструментов на каждом шаге: агент может
+            # создать новый MCP-мод и сразу увидеть его инструменты.
+            tools = list(base_tools)
+            try:
+                tools.extend(mods.tool_definitions())
+            except Exception as e:  # noqa: BLE001
+                print("[mods] tool discovery failed: %s" % e, file=sys.stderr, flush=True)
             resp = self._request(messages, max_tokens, temp, tools=tools,
                                  on_event=on_event, should_stop=should_stop,
                                  think=think)
@@ -2057,6 +2098,9 @@ def main():
 
     threading.Thread(target=reader, daemon=True).start()
 
+    # MCP-серверы модов должны умирать вместе с движком (Windows Job Object).
+    mods.set_process_hook(_assign_kill_on_close_job)
+
     backend = None
     backend_kind = None
     backend_lock = threading.Lock()
@@ -2265,6 +2309,7 @@ def main():
                 emit({"ev": "error", "message": str(e)})
 
     stop_api(announce=False)
+    mods.close_all()
     if backend is not None:
         backend.close()
 

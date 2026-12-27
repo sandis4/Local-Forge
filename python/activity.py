@@ -30,7 +30,7 @@ DEVICE_GPU = "gpu"
 DEVICE_MIXED = "mixed"
 
 
-def _data_dir() -> Path:
+def data_dir() -> Path:
     appdata = os.environ.get("APPDATA")
     if appdata:
         return Path(appdata) / "LocalForge"
@@ -43,8 +43,13 @@ def _data_dir() -> Path:
     return Path.home() / ".config" / "LocalForge"
 
 
+def _data_dir() -> Path:
+    # Оставлено для совместимости со старыми вызовами/тестами.
+    return data_dir()
+
+
 def _log_path() -> Path:
-    return _data_dir() / FILE_NAME
+    return data_dir() / FILE_NAME
 
 
 def _append(event: dict) -> None:

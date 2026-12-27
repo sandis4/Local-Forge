@@ -161,6 +161,27 @@ but the model can take actions. Think and Web sit next to it.
 - The modes are saved in `%APPDATA%\LocalForge\settings.json` and survive a
   restart; `--tab agent` opens the chat with the agent already enabled.
 
+### Mods and MCP
+
+The agent's tool list can be extended by **MCP mods**. A mod is a folder in
+the Local Forge app-data directory (`%APPDATA%\LocalForge\mods` on Windows)
+with a `mod.json` manifest and an MCP server (JSON-RPC 2.0 over stdio).
+Settings has a **Mods and MCP** card with the list of detected mods, an
+“Open mods folder” button and **Create MCP example**, which scaffolds a
+working echo/time server you can edit.
+
+- Every MCP tool is offered to the agent as `mcp_<mod-id>__<tool>`; the tool
+  list is rebuilt before every agent step, so new mods are picked up without
+  restarting the app.
+- You can ask the agent itself to create a tool: it calls `create_mcp_tool`
+  with an id, description, JSON Schema and Python handler body; the tool is
+  available on the next agent step and in later chats.
+- Mods run as local processes with your user privileges. MCP server errors go
+  to the chat log (`%TEMP%\local_forge_chat.log` on Windows).
+
+See [MODS.md](MODS.md) for the manifest format, handler contract and the raw
+MCP example.
+
 ### Model hub
 
 The **Discover** feed is built from three sections, and it keeps **GGUF

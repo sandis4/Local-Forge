@@ -341,6 +341,7 @@ pub struct GuiApp {
     docs_check: DocsCheckState,
     docs_selected: usize,
     loaded_models: LoadedModels,
+    mods_note: Option<String>,
 }
 
 const BOOL_FLAGS: &[&str] = &[
@@ -613,6 +614,7 @@ impl GuiApp {
             docs_check: DocsCheckState::Idle,
             docs_selected: 0,
             loaded_models: LoadedModels::default(),
+            mods_note: None,
         };
         // Никакого Python при старте: окно появляется сразу.
         // Проверка ресурсов запускается из run() после загрузки настроек.
@@ -2191,6 +2193,9 @@ impl GuiApp {
         self.ui_loaded_models(ui);
 
         ui.add_space(10.0);
+        self.ui_mods(ui);
+
+        ui.add_space(10.0);
         self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(self.theme.section(tr("Хаб моделей")));
@@ -2307,6 +2312,98 @@ impl GuiApp {
             self.apply_settings();
             self.persist_settings();
         }
+    }
+
+    /// Карточка «Моды и MCP»: список модов, папка и шаблон MCP-сервера.
+    fn ui_mods(&mut self, ui: &mut egui::Ui) {
+        let p = self.theme.pal;
+        let dir = crate::mods::mods_dir();
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(self.theme.section(crate::tf!("Моды и MCP", "Mods and MCP")));
+            ui.label(self.theme.label(crate::tf!(
+                "Моды дают агенту дополнительные инструменты: каждая папка в mods — это mod.json и MCP-сервер (stdio, JSON-RPC). Свой MCP можно создать вручную по кнопке ниже или попросить агента в чате — он вызовет create_mcp_tool и инструменты появятся на следующем шаге.",
+                "Mods add custom tools to the agent: each folder in mods holds a mod.json and an MCP server (stdio, JSON-RPC). Create your own MCP manually with the button below, or ask the agent in chat — it calls create_mcp_tool and the tools appear on the next step."
+            )));
+            ui.label(
+                RichText::new(dir.display().to_string())
+                    .font(egui::FontId::monospace(11.0))
+                    .color(p.on_surface_variant),
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                let open_label = crate::tf!("Открыть папку модов", "Open mods folder");
+                if theme::button(ui, &self.theme, &open_label, ButtonKind::Tonal, true).clicked() {
+                    match crate::mods::ensure_dir().and_then(|d| crate::mods::open_dir(&d)) {
+                        Ok(()) => self.mods_note = None,
+                        Err(e) => self.mods_note = Some(e),
+                    }
+                }
+                let create_label = crate::tf!("Создать пример MCP", "Create MCP example");
+                if theme::button(ui, &self.theme, &create_label, ButtonKind::Tonal, true).clicked() {
+                    match crate::mods::create_example() {
+                        Ok(path) => {
+                            let _ = crate::mods::open_dir(&path);
+                            self.mods_note = Some(crate::tf!(
+                                "Создан пример: {}",
+                                "Created example: {}",
+                                path.display()
+                            ));
+                        }
+                        Err(e) => self.mods_note = Some(e),
+                    }
+                }
+            });
+            if let Some(note) = &self.mods_note {
+                ui.label(RichText::new(note.clone()).size(11.5).color(p.on_surface_variant));
+            }
+            ui.add_space(6.0);
+            let mods = crate::mods::scan();
+            if mods.is_empty() {
+                ui.label(self.theme.label(crate::tf!(
+                    "Модов пока нет. Инструменты появятся у агента после добавления папки с mod.json; движок подхватит их при следующем запуске агента.",
+                    "No mods yet. Tools become available to the agent after you add a folder with a mod.json; the engine picks them up the next time the agent runs."
+                )));
+            } else {
+                for m in mods {
+                    ui.horizontal_wrapped(|ui| {
+                        let title = if m.version.is_empty() {
+                            format!("{}  ({})", m.name, m.folder)
+                        } else {
+                            format!("{} {}  ({})", m.name, m.version, m.folder)
+                        };
+                        ui.label(
+                            RichText::new(title)
+                                .font(theme::title_font(12.5))
+                                .color(p.on_surface),
+                        );
+                        let status = if !m.enabled {
+                            crate::tf!("отключён", "disabled").to_string()
+                        } else if m.mcp_ok {
+                            "MCP".to_string()
+                        } else {
+                            crate::tf!("нет MCP", "no MCP").to_string()
+                        };
+                        theme::chip(ui, &self.theme, &status);
+                        ui.label(
+                            RichText::new(format!("id: {}", m.id))
+                                .size(11.0)
+                                .color(p.on_surface_variant),
+                        );
+                        if let Some(err) = &m.error {
+                            ui.label(RichText::new(err.clone()).size(11.0).color(p.error));
+                        } else if !m.description.is_empty() {
+                            ui.label(self.theme.label(m.description.clone()));
+                        }
+                    });
+                }
+            }
+            ui.add_space(4.0);
+            ui.label(self.theme.label(crate::tf!(
+                "Инструменты модов получают в агенте префикс mcp_<id>__ и видны модели как обычные tools. Ошибки MCP-серверов пишутся в журнал чата.",
+                "Mod tools get the prefix mcp_<id>__ and are presented to the model as regular tools. MCP server errors go to the chat log."
+            )));
+        });
     }
 
     /// Карточка «Загруженные модели»: свои чат и обучение + то, что

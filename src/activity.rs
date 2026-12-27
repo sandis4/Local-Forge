@@ -305,7 +305,7 @@ struct Event {
     seconds: f64,
 }
 
-fn data_dir() -> Option<PathBuf> {
+pub fn data_dir() -> Option<PathBuf> {
     if let Ok(v) = std::env::var("APPDATA") {
         if !v.trim().is_empty() {
             return Some(PathBuf::from(v).join("LocalForge"));
