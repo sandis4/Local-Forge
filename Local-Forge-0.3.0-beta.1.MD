@@ -719,10 +719,11 @@ local model files/directories.
   typical flows, and notes for AI agents. `requirements.txt` contains the
   minimal Python dependencies; `LICENSE` is the AGPL-3.0 text.
 - Packaging: `local-forge-core/` is included in the release/source ZIPs by
-  `pack_release.py`/`pack_source.py` (and can be shipped separately with
-  `pack_core.py`). The core folder does not bundle `llama_bin`; point
-  `--workspace` at a folder with `llama_bin/` (for example an extracted Local
-  Forge release root).
+  `pack_release.py`/`pack_source.py`. `pack_core.py` builds a standalone code
+  ZIP and, when `llama_bin/` exists, a `local-forge-core-0.1.0-win64.zip` that
+  also includes llama.cpp's server and license. The core source folder does
+  not bundle `llama_bin`; point `--workspace` at a folder with `llama_bin/`
+  (for example an extracted Local Forge release root or the win64 core ZIP).
 
 Verified: py_compile; core CLI `models`; MCP `initialize` → `tools/list` →
 `list_models` → `load_model` (Forge-1-E2B, ctx 1024) → `chat` ("Hello") →
