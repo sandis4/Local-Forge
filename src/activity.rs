@@ -410,13 +410,12 @@ fn training_text(stat: Option<&DayStat>) -> String {
     if total <= 0.0 {
         return crate::tf!("Обучение: —", "Training: —").to_string();
     }
-    let mut parts = Vec::new();
-    if stat.cpu_sec > 0.0 {
-        parts.push(format!("CPU {}", fmt_minutes(stat.cpu_sec)));
-    }
-    if stat.gpu_sec > 0.0 {
-        parts.push(format!("GPU {}", fmt_minutes(stat.gpu_sec)));
-    }
+    // CPU и GPU показываем всегда, даже нулями: так видно, где именно шло
+    // обучение в этот день.
+    let mut parts = vec![
+        format!("CPU {}", fmt_minutes(stat.cpu_sec)),
+        format!("GPU {}", fmt_minutes(stat.gpu_sec)),
+    ];
     if stat.mixed_sec > 0.0 {
         parts.push(format!("CPU+GPU {}", fmt_minutes(stat.mixed_sec)));
     }
