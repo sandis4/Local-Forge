@@ -13,6 +13,11 @@
 4. Models are downloaded from the **Hub** tab; they are not included in the archive.
 5. For Heretic: install `uv` and run `./setup_heretic.sh`.
 
+## Local Forge Core
+`local-forge-core/` is the small headless CLI + MCP program for mods — chat,
+Hugging Face downloads and adding local models, without the UI. It uses a
+workspace with `llama_bin/` for GGUF chat; see `local-forge-core/MCP.md`.
+
 ## Building from source
 ```bash
 sudo apt install -y build-essential pkg-config libxkbcommon-dev libwayland-dev \

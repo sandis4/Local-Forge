@@ -72,6 +72,9 @@ jobs:
           cp requirements.txt setup.sh setup_heretic.sh README_LINUX.md LICENSE THIRD_PARTY_NOTICES.md "$ROOT/"
           rsync -a --exclude '__pycache__' --exclude 'output_model' --exclude '.venv' \
             python/ "$ROOT/python/"
+          rsync -a --exclude '__pycache__' --exclude '*.pyc' \
+            local-forge-core/ "$ROOT/local-forge-core/"
+          if [ -f MODS.md ]; then cp MODS.md "$ROOT/MODS.md"; fi
           rsync -a --exclude '.venv' --exclude '__pycache__' --exclude 'checkpoints*' \
             heretic-2.1.0/ "$ROOT/heretic-2.1.0/"
           cp -a llama_bin "$ROOT/llama_bin"

@@ -16,4 +16,5 @@ heretic-2.1.0/checkpoints*/
 *.log
 *.tmp
 settings.json
+local_forge_models.json
 .DS_Store

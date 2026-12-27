@@ -1,0 +1,11 @@
+# Local Forge Core requirements.
+# Needed for Hugging Face downloads:
+huggingface_hub>=0.25
+psutil>=5.9
+
+# Needed only for Transformers (HF-format) models; GGUF chat uses llama.cpp
+# and does not import these packages.
+torch>=2.2
+transformers>=5.26.0
+safetensors>=0.4
+accelerate>=0.34

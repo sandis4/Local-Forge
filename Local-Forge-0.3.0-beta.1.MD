@@ -689,3 +689,44 @@ example, a fake two-step agent run that creates and then calls
 `mcp_calc__double` (returns 42), a real Forge-1-E2B agent run that creates
 `calc`/`double` and calls it (returns 42), and `cargo test` — 31 passed,
 2 ignored.
+
+---
+
+## 20. Local Forge Core — headless CLI/MCP for mods (after 0.3.0-beta.1)
+
+The UI is not needed for a mod that has to talk to a model. `local-forge-core/`
+is a small headless program with a CLI and an MCP stdio server and only three
+features: chat with local models, Hugging Face search/download, and adding
+local model files/directories.
+
+- `lfcore.py` is the entry point. `python lfcore.py mcp --workspace DIR` starts
+  the MCP server; `models`, `chat`, `search`, `files`, `download`, `add` are
+  the CLI commands. `--workspace` (or `LOCAL_FORGE_CORE_WORKSPACE`) selects the
+  folder with `models_gguf/`, `models/` and `llama_bin/`.
+- Engine modules are copied into the core package so it can be shipped inside
+  a mod: `chat_engine.py`, `hf_tools.py`, `activity.py`, `mods.py`,
+  `model_loader.py`. The chat engine runs as a child process; the core itself
+  imports only the standard library. MCP tools: `list_models`,
+  `add_local_model`, `hf_search`, `hf_files`, `hf_download`, `load_model`,
+  `chat`, `reset_chat`, `unload_model`.
+- `add_local_model` registers an external path in
+  `<workspace>/local_forge_models.json` by default or copies the model into
+  the workspace with `copy=true`. GGUF files downloaded with a quant are
+  flattened into `models_gguf/`; split shards are grouped in `list_models`.
+- `hf_download` supports GGUF quants via `hf_files` and Transformers repos
+  (possibly a single `file`). The actual HF work still uses `hf_tools.py`.
+- `MCP.md` documents the workspace, MCP protocol, every tool/schema, CLI,
+  typical flows, and notes for AI agents. `requirements.txt` contains the
+  minimal Python dependencies; `LICENSE` is the AGPL-3.0 text.
+- Packaging: `local-forge-core/` is included in the release/source ZIPs by
+  `pack_release.py`/`pack_source.py` (and can be shipped separately with
+  `pack_core.py`). The core folder does not bundle `llama_bin`; point
+  `--workspace` at a folder with `llama_bin/` (for example an extracted Local
+  Forge release root).
+
+Verified: py_compile; core CLI `models`; MCP `initialize` → `tools/list` →
+`list_models` → `load_model` (Forge-1-E2B, ctx 1024) → `chat` ("Hello") →
+`reset_chat` → `unload_model`; CLI one-shot and interactive piped chat;
+Hugging Face search, `files` for `gpt2`, and a small `config.json` download;
+register/copy of a local GGUF and split-shard grouping; mocked GGUF quant
+download flattening.

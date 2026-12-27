@@ -125,6 +125,14 @@ The source of the generated Python example is in
 - Server startup errors and stderr go to the chat engine log with a `[mods]`
   prefix (`%TEMP%\local_forge_chat.log` on Windows).
 
+## Local Forge Core for mods
+
+If a mod needs to chat with a model, download from Hugging Face or add local
+models, include the headless `local-forge-core/` folder (also available as
+`local-forge-core-0.1.0.zip`) and use its CLI or MCP server. It has no UI and
+only those functions. See `local-forge-core/MCP.md` for the workspace layout,
+MCP tools, CLI and AI integration notes.
+
 ## Security
 
 Mods are local programs. They run with your user privileges, can access files

@@ -182,6 +182,20 @@ working echo/time server you can edit.
 See [MODS.md](MODS.md) for the manifest format, handler contract and the raw
 MCP example.
 
+### Headless core for mods
+
+For mods that need chat, Hugging Face downloads or model management without
+the UI, the release also ships `local-forge-core/` — a small headless program
+with both a CLI and an MCP (stdio) server. It exposes only the essentials:
+chat with a local model, HF search/download, and adding local model files. It
+reuses the chat engine and `hf_tools.py`, needs a workspace with `llama_bin/`
+for GGUF chat, and is documented in `local-forge-core/MCP.md`.
+
+- MCP: `python lfcore.py mcp --workspace <dir>`
+- CLI: `python lfcore.py --workspace <dir> chat --model <id>`
+- MCP tools: `list_models`, `add_local_model`, `hf_search`, `hf_files`,
+  `hf_download`, `load_model`, `chat`, `reset_chat`, `unload_model`.
+
 ### Model hub
 
 The **Discover** feed is built from three sections, and it keeps **GGUF
