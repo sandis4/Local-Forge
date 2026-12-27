@@ -75,6 +75,10 @@ indicator in the UI.
   background, so the GUI stays responsive; the pre-training check shows a
   similar figure (weights + activations + logits) on a separate line.
 - Streaming output, a “Stop” button and a tokens-per-second counter.
+- **Sessions** on the empty new-chat screen: a 3-month heatmap of activity.
+  Hover or click a day to see training minutes (CPU / GPU / CPU+GPU) and
+  generated tokens broken down by the model you used. Stats live in
+  `%APPDATA%\LocalForge\activity.jsonl`.
 - The chat also works without a safetensors model — just pick a GGUF.
 
 ### Shared API over Radmin VPN

@@ -46,6 +46,8 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import activity
+
 # transformers 5.x: не тянуть hub-ядра (liger/triton) на Windows.
 os.environ.setdefault("USE_HUB_KERNELS", "NO")
 
@@ -391,14 +393,24 @@ def detect_radmin_ip():
 
 
 def model_display_name(backend):
-    path = (getattr(backend, "model", None)
-            or getattr(backend, "model_path", "")
+    # У TransformersBackend после загрузки .model — это сам объект модели,
+    # поэтому сначала берём model_path (у GGUF его нет — там .model = путь).
+    path = (getattr(backend, "model_path", None)
+            or getattr(backend, "model", None)
             or "")
     base = os.path.basename(str(path).replace("\\", "/").rstrip("/"))
     if base.lower().endswith(".gguf"):
         base = base[:-5]
     base = re.sub(r"-\d{5}-of-\d{5}$", "", base)
     return base or "model"
+
+
+def _record_tokens(backend, tokens):
+    """Учесть сгенерированные токены в дневной статистике (не роняя чат)."""
+    try:
+        activity.record_tokens(model_display_name(backend), tokens)
+    except Exception:
+        pass
 
 
 class PublicApi:
@@ -627,6 +639,10 @@ class ApiHandler(BaseHTTPRequestHandler):
                     tokens, _elapsed = backend.chat(
                         messages, max_tokens, temp, top_p, on_token, stop.is_set,
                         think=False)
+                try:
+                    activity.record_tokens(name, tokens)
+                except Exception:
+                    pass
                 send({"id": cid, "object": "chat.completion.chunk", "created": created,
                       "model": API_MODEL,
                       "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
@@ -660,6 +676,10 @@ class ApiHandler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             self._error(500, str(e), "server_error")
             return
+        try:
+            activity.record_tokens(name, tokens)
+        except Exception:
+            pass
         self._json(200, {
             "id": cid,
             "object": "chat.completion",
@@ -1782,7 +1802,15 @@ class GgufBackend:
             raise RuntimeError(result["err"])
         if self._trim_enabled():
             self._trim_pages()
-        return result.get("v")
+        resp = result.get("v")
+        try:
+            usage = (resp or {}).get("usage") or {}
+            n = int(usage.get("completion_tokens") or 0)
+            if n > 0:
+                activity.record_tokens(model_display_name(self), n)
+        except Exception:
+            pass
+        return resp
 
     def run_agent(self, task, root, max_steps, max_tokens, temp, on_event,
                   should_stop, think=False, web=False, web_engine="duckduckgo"):
@@ -1974,7 +2002,7 @@ class TransformersBackend:
         def run():
             try:
                 with torch.inference_mode():
-                    self.model.generate(**gen_kwargs)
+                    holder["out"] = self.model.generate(**gen_kwargs)
             except Exception as e:  # noqa: BLE001
                 holder["error"] = str(e)
             finally:
@@ -2000,7 +2028,18 @@ class TransformersBackend:
                 self._trim(self.model)
         if holder.get("error"):
             raise RuntimeError(holder["error"])
-        return pieces, elapsed
+        # streamer отдаёт куски текста, а не токены: для статистики и tok/s
+        # берём реальное число сгенерированных токенов из результата generate.
+        tokens = pieces
+        out = holder.get("out")
+        try:
+            if out is not None:
+                tokens = max(0, int(out.shape[1]) - int(inputs["input_ids"].shape[1]))
+        except Exception:
+            tokens = pieces
+        if tokens <= 0:
+            tokens = pieces
+        return tokens, elapsed
 
     def close(self):
         self.model = None
@@ -2218,6 +2257,7 @@ def main():
                     tokens, elapsed = backend.chat(messages, max_tokens, temp, top_p,
                                                    on_token, stop_flag.is_set,
                                                    think=think, on_reasoning=on_reasoning)
+                _record_tokens(backend, tokens)
                 emit({"ev": "done", "tokens": int(tokens),
                       "tok_s": round(tokens / elapsed, 2) if elapsed else 0.0,
                       "backend": backend_kind})

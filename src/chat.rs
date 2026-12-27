@@ -160,6 +160,7 @@ pub struct Chat {
     pub web_note: String,
     show_adv: bool,
     workspace: String,
+    activity: crate::activity::Activity,
     /// Рядом с llama_bin есть ggml-cuda — GGUF может уйти на GPU.
     gguf_has_cuda: bool,
     scan_rx: Option<std::sync::mpsc::Receiver<(Vec<ModelEntry>, Vec<String>, Vec<String>)>>,
@@ -447,6 +448,7 @@ impl Chat {
             web_note: String::new(),
             show_adv: false,
             workspace: ws.display().to_string(),
+            activity: crate::activity::Activity::new(),
             gguf_has_cuda: llama_has_cuda(ws),
             scan_rx: None,
             params_rx: None,
@@ -1057,6 +1059,12 @@ impl Chat {
             };
             // Material You empty state: тональная плашка, крупный заголовок,
             // и assist-чипы-подсказки. Клик по чипу подставляет текст в композер.
+            let model_text = if self.model.is_empty() {
+                tr("Модель не выбрана").to_string()
+            } else {
+                self.model.clone()
+            };
+            let wide = ui.available_width() >= 820.0;
             let mut suggestion: Option<&'static str> = None;
             ui.horizontal(|ui| {
                 ui.add_space(20.0);
@@ -1074,8 +1082,12 @@ impl Chat {
                         });
                     ui.add_space(10.0);
                     ui.label(
-                        RichText::new("Локальный
-интеллект.")
+                        RichText::new(crate::tf!(
+                            "Локальный
+интеллект.",
+                            "Local
+intelligence."
+                        ))
                             .font(egui::FontId::new(50.0, egui::FontFamily::Proportional))
                             .color(p.on_surface),
                     );
@@ -1100,18 +1112,25 @@ impl Chat {
                     });
                     ui.add_space(10.0);
                     ui.label(
-                        RichText::new(if self.model.is_empty() {
-                            tr("Модель не выбрана")
-                        } else {
-                            self.model.as_str()
-                        })
+                        RichText::new(&model_text)
                         .font(theme::title_font(12.0))
                         .color(p.on_surface),
                     );
                     ui.add_space(2.0);
                     ui.label(RichText::new(&hint).size(12.0).color(p.on_surface_variant));
                 });
+                if wide {
+                    ui.add_space(18.0);
+                    self.activity.ui(ui, theme);
+                }
             });
+            if !wide {
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(20.0);
+                    self.activity.ui(ui, theme);
+                });
+            }
             if let Some(s) = suggestion {
                 self.input = s.to_string();
             }

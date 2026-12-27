@@ -9,6 +9,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod chat;
+mod activity;
 mod checkpoints;
 mod color;
 mod doctor;

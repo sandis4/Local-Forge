@@ -619,3 +619,36 @@ without a log. Verified with an unwritable and a missing TEMP directory:
 `llama-server` loads and the chat answers.
 
 Commit: `8ded749`.
+
+---
+
+## 18. Sessions heatmap on the new-chat screen (after 0.3.0-beta.1)
+
+The empty new-chat screen now shows a **Sessions** card for the last 3 months
+(a rolling window: the same date three months ago through today, aligned to
+weeks). Each day is a cell; the colour is relative to the busiest day.
+Hovering or clicking a cell shows that day's details in the card footer and a
+tooltip:
+
+- training minutes, split into CPU / GPU / CPU+GPU (split mode);
+- generated tokens, with a per-model breakdown (the models selected in chat).
+
+Data is written by the engines to `%APPDATA%\LocalForge\activity.jsonl` as
+JSON Lines: `{"ts": ..., "kind": "tokens", "model": ..., "tokens": N}` and
+`{"ts": ..., "kind": "training", "device": "cpu|gpu|mixed", "seconds": S}`.
+The chat engine records tokens for ordinary chat, the agent (usage from the
+llama-server response) and the public API; for transformers it now counts the
+actual generated tokens from `generate()` instead of streamed text pieces.
+The trainer runs a `TrainingTimer` while the training loop is active (paused
+time is excluded) and classifies the device from the final `self.device` and
+`_split_mode`; Heretic runs use the same timer. Appends are a single
+`O_APPEND` write, so the chat engine and the trainer can write at the same
+time.
+
+The GUI reads the file in `src/activity.rs`, aggregates by local date with
+`chrono` (new dependency, available offline), and draws the grid. The file is
+refreshed when its mtime changes (throttled to 1.5 s); while the empty chat
+screen is visible the card requests a repaint every 2 s. There is no backfill:
+the history starts accumulating from the first run with this build.
+
+`cargo test`: 30 passed, 2 ignored.

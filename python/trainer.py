@@ -16,6 +16,8 @@ import re
 import shutil
 import tempfile
 
+import activity
+
 # transformers 5.x: не тянуть hub-ядра (liger/triton) — на Windows их нет,
 # а warning'и забивают stdout и мешают GUI.
 os.environ.setdefault("USE_HUB_KERNELS", "NO")
@@ -138,6 +140,7 @@ class CPUTrainer:
         )
         self.stop_requested = False
         self._listener_started = False
+        self._activity_timer = None
         self._tune_mode = getattr(config, "tune_mode", "lora")
         want_device = str(getattr(config, "device", "auto") or "auto").lower()
         if want_device in ("gpu", "cuda"):
@@ -865,6 +868,34 @@ class CPUTrainer:
         listener_thread.start()
         return listener_thread
 
+    def _activity_device(self):
+        if getattr(self, "_split_mode", False):
+            return activity.DEVICE_MIXED
+        dev = str(getattr(self, "device", "cpu")).lower()
+        return activity.DEVICE_GPU if ("cuda" in dev or "gpu" in dev) else activity.DEVICE_CPU
+
+    def _start_activity_timer(self):
+        if self._activity_timer is not None:
+            return
+        try:
+            self._activity_timer = activity.TrainingTimer(
+                self._activity_device(),
+                paused=lambda: bool(getattr(self.res_mgr, "is_paused", False)),
+            )
+            self._activity_timer.start()
+        except Exception:
+            self._activity_timer = None
+
+    def _stop_activity_timer(self):
+        timer = self._activity_timer
+        self._activity_timer = None
+        if timer is None:
+            return
+        try:
+            timer.stop()
+        except Exception:
+            pass
+
     def _init_lisa_and_guards(self, resume_active=None):
         """LISA-инициализация + страж памяти логитов. Общая для SFT и ORPO.
         resume_active: сохранённый набор слоёв — применяем напрямую без
@@ -1547,6 +1578,7 @@ class CPUTrainer:
         self._init_lisa_and_guards(
             resume_active=pending.get("lisa_active") if pending else None)
 
+        self._start_activity_timer()
         running_loss = 0.0
         start_time = time.time()
 
@@ -1693,6 +1725,7 @@ class CPUTrainer:
             reason="в финале",
             weights_dir=os.path.join(self.config.output_dir, "interactive_checkpoint"))
         banner()
+        self._stop_activity_timer()
 
     def _train_orpo(self):
         """ORPO: SFT на chosen + odds-ratio штраф за rejected — один этап,
@@ -1751,6 +1784,7 @@ class CPUTrainer:
         self._init_lisa_and_guards(
             resume_active=pending.get("lisa_active") if pending else None)
 
+        self._start_activity_timer()
         running_loss = running_sft = running_or = 0.0
 
         for epoch in range(start_epoch, self.config.num_epochs):
@@ -1835,6 +1869,7 @@ class CPUTrainer:
             reason="в финале",
             weights_dir=os.path.join(self.config.output_dir, "interactive_checkpoint"))
         banner()
+        self._stop_activity_timer()
 
     def save_model(self, subfolder: str = ""):
         save_path = os.path.join(self.config.output_dir, subfolder) if subfolder else self.config.output_dir

@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import activity
+
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -154,27 +156,32 @@ def run_heretic(config) -> int:
     print("=" * 60, flush=True)
 
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    process = subprocess.Popen(
-        cmd,
-        cwd=str(heretic_dir),
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-        creationflags=flags,
-    )
+    timer = activity.TrainingTimer("gpu" if cuda else "cpu")
+    timer.start()
     try:
-        assert process.stdout is not None
-        for line in process.stdout:
-            print(line.rstrip(), flush=True)
-        code = process.wait()
-    except KeyboardInterrupt:
-        process.terminate()
-        print("\n[Heretic] Остановлено пользователем.", flush=True)
-        return 130
+        process = subprocess.Popen(
+            cmd,
+            cwd=str(heretic_dir),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            creationflags=flags,
+        )
+        try:
+            assert process.stdout is not None
+            for line in process.stdout:
+                print(line.rstrip(), flush=True)
+            code = process.wait()
+        except KeyboardInterrupt:
+            process.terminate()
+            print("\n[Heretic] Остановлено пользователем.", flush=True)
+            return 130
+    finally:
+        timer.stop()
 
     if code != 0:
         _fail(f"Heretic завершился с кодом {code}.")
