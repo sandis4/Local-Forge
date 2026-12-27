@@ -1159,28 +1159,35 @@ class _ServerExit(RuntimeError):
     pass
 
 
-def _open_llama_log(path, attempt=0):
+def _open_llama_log(path):
     """Открыть лог llama-server, но никогда не ронять из-за него загрузку.
 
     На Windows файл нельзя открыть повторно, пока его держит старый
     llama-server или прошлый хэндл процесса (ретрай после -fa, повторная
     загрузка, зависший сервер). Сначала пробуем привычное имя (его видно
-    в сообщениях), затем уникальный файл через mkstemp — его не может
-    держать другой процесс. Если не вышло и это, возвращаем None:
-    модель грузим без лога, а не падаем с PermissionError.
+    в сообщениях), затем несколько своих уникальных имён.
+
+    tempfile.mkstemp тут не используется: при отказе в создании файла он
+    на Windows может перебирать до 2^31 имён (os.access считает папку
+    доступной, хотя ACL против), и загрузка модели виснет навсегда.
+    Ограниченное число попыток, затем просто грузим без лога.
     """
     try:
         return path, open(path, "w", encoding="utf-8", errors="replace")
     except OSError:
         pass
-    try:
-        import tempfile
-        folder = os.path.dirname(path) or None
-        fd, cand = tempfile.mkstemp(
-            prefix="local_forge_llama_", suffix=".log", dir=folder)
-        return cand, os.fdopen(fd, "w", encoding="utf-8", errors="replace")
-    except Exception:
-        return path, None
+    folder = os.path.dirname(path) or os.environ.get("TEMP") or "."
+    stamp = int(time.time())
+    for attempt in range(8):
+        cand = os.path.join(
+            folder, "local_forge_llama_%d_%d_%d.log" % (os.getpid(), stamp, attempt))
+        try:
+            return cand, open(cand, "x", encoding="utf-8", errors="replace")
+        except FileExistsError:
+            continue
+        except OSError:
+            break
+    return path, None
 
 
 def _assign_kill_on_close_job(proc):
