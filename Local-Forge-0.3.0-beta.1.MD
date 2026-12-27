@@ -633,8 +633,9 @@ tooltip:
 - training minutes, split into CPU / GPU / CPU+GPU (split mode);
 - generated tokens, with a per-model breakdown (the models selected in chat).
 
-Data is written by the engines to `%APPDATA%\LocalForge\activity.jsonl` as
-JSON Lines: `{"ts": ..., "kind": "tokens", "model": ..., "tokens": N}` and
+Data is written by the engines to `activity.jsonl` in the Local Forge
+app-data directory (`%APPDATA%\LocalForge` on Windows) as JSON Lines:
+`{"ts": ..., "kind": "tokens", "model": ..., "tokens": N}` and
 `{"ts": ..., "kind": "training", "device": "cpu|gpu|mixed", "seconds": S}`.
 The chat engine records tokens for ordinary chat, the agent (usage from the
 llama-server response) and the public API; for transformers it now counts the
