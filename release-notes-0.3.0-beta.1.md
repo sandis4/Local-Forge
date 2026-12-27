@@ -87,14 +87,3 @@ other models still work.
   `load` command was never read and the model never started. The engine now
   tries a bounded number of its own file names and falls back to running
   without a log.
-
-## Changes on main after 0.3.0-beta.1 (next beta)
-
-- **Loaded models** card in Settings: shows what is in memory right now —
-  this Local Forge window (chat and training), Ollama via
-  `http://127.0.0.1:11434/api/ps`, other `llama-server` / `llama-cli`
-  processes and other Local Forge training runs (`python main.py --model`).
-  The scanner is `python/loaded_models.py` (psutil), started by the GUI in a
-  separate process every 8 seconds while Settings is open; own processes are
-  filtered by PID chain and the `.venv` launcher is merged with its worker.
-
