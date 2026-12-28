@@ -767,3 +767,21 @@ maximized): 12 month labels Jan–Dec, a full-year grid, the card beside the
 hero on a wide window, card scrolling on a 1180×760 default window with the
 composer visible, a chip click filling the composer with the complete prompt,
 and New chat re-rolling the four labels. `cargo test`: 33 passed, 2 ignored.
+
+---
+
+## 22. Activity title and a fixed card position (28.12.2026)
+
+The heatmap card is now titled **Activity** / **Активность** (subtitle still
+`за 12 месяцев` / `last 12 months`), so it reads “Активность за 12 месяцев”.
+
+The card no longer jumps when the four random prompt chips change. The
+left hero column is now top-aligned with the card and has a fixed 500 px
+width in the wide (side-by-side) layout; the card is aligned with
+`ui.horizontal_top`. The 40-prompt re-roll can therefore change labels,
+chip wrapping, and the hero height without moving the Activity card.
+
+Verified in the debug UI: two maximized screenshots before/after New chat
+with different prompt sets kept the card at the same x/y, the title read
+“Активность за 12 месяцев”, and the composer stayed visible. `cargo test`:
+33 passed, 2 ignored.

@@ -83,7 +83,7 @@ impl Activity {
         }
     }
 
-    /// Карточка «Сессии за 12 месяцев» для пустого экрана чата.
+    /// Карточка «Активность за 12 месяцев» для пустого экрана чата.
     pub fn ui(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         self.refresh();
         let p = theme.pal;
@@ -135,7 +135,7 @@ impl Activity {
                     ui.set_width(total_w);
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(crate::tf!("Сессии", "Sessions"))
+                            RichText::new(crate::tf!("Активность", "Activity"))
                                 .font(theme::title_font(14.0))
                                 .color(p.on_surface),
                         );

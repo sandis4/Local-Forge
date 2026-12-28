@@ -75,7 +75,7 @@ indicator in the UI.
   background, so the GUI stays responsive; the pre-training check shows a
   similar figure (weights + activations + logits) on a separate line.
 - Streaming output, a “Stop” button and a tokens-per-second counter.
-- **Sessions** on the empty new-chat screen: a 12-month heatmap of activity.
+- **Activity** on the empty new-chat screen: a 12-month heatmap of activity.
   Hover or click a day to see training minutes (CPU / GPU / CPU+GPU) and
   generated tokens broken down by the model you used. Stats live in
   the Local Forge app-data directory (`%APPDATA%\LocalForge\activity.jsonl`

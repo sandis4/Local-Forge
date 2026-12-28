@@ -1084,7 +1084,7 @@ impl Chat {
         action
     }
 
-    /// Приветствие, случайные промпты и карточка Sessions на пустом экране.
+    /// Приветствие, случайные промпты и карточка Activity на пустом экране.
     /// Возвращает готовый промпт, если нажата одна из кнопок-подсказок.
     fn empty_state(
         &mut self,
@@ -1122,10 +1122,15 @@ impl Chat {
             self.model.clone()
         };
         let mut suggestion: Option<&'static str> = None;
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             ui.add_space(20.0);
             ui.vertical(|ui| {
                 ui.set_max_width(500.0);
+                if wide {
+                    // Фиксируем ширину левой колонки: иначе карточка Activity
+                    // сдвигается, когда меняется набор кнопок-промптов.
+                    ui.set_min_width(500.0);
+                }
                 egui::Frame::none()
                     .fill(p.primary_container)
                     .rounding(Rounding::same(8.0))
