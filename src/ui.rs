@@ -97,9 +97,9 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
 
     let total = s.total_steps.unwrap_or(0);
     let label = if total > 0 {
-        crate::tf!("шаг {}/{}  {:.1}%", "step {}/{}  {:.1}%", s.step, total, s.progress() * 100.0)
+        crate::tf!("шаг {}/{}  {:.1}%", "step {}/{}  {:.1}%", "paso {}/{}  {:.1}%", s.step, total, s.progress() * 100.0)
     } else {
-        crate::tf!("шаг {}", "step {}", s.step)
+        crate::tf!("шаг {}", "step {}", "paso {}", s.step)
     };
     let gauge = Gauge::default()
         .gauge_style(Style::default().fg(Color::Green))
@@ -109,7 +109,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
 
     let loss = s.loss.map(|v| format!("{v:.4}")).unwrap_or_else(|| "—".into());
     let lr = s.lr.map(|v| format!("{v:.2e}")).unwrap_or_else(|| "—".into());
-    let ram = s.ram_mb.map(|v| crate::tf!("{v} МБ", "{v} MB")).unwrap_or_else(|| "—".into());
+    let ram = s.ram_mb.map(|v| crate::tf!("{v} МБ", "{v} MB", "{v} MB")).unwrap_or_else(|| "—".into());
     let threads = s.threads.map(|v| v.to_string()).unwrap_or_else(|| "—".into());
     let epoch = match (s.epoch, s.epochs) {
         (Some(e), Some(n)) => format!("{e}/{n}"),

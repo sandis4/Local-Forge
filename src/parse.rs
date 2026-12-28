@@ -156,11 +156,11 @@ pub fn human_duration(secs: f64) -> String {
     let m = (secs % 3600) / 60;
     let s = secs % 60;
     if h > 0 {
-        crate::tf!("{h}ч {m:02}м", "{h}h {m:02}m")
+        crate::tf!("{h}ч {m:02}м", "{h}h {m:02}m", "{h}h {m:02}m")
     } else if m > 0 {
-        crate::tf!("{m}м {s:02}с", "{m}m {s:02}s")
+        crate::tf!("{m}м {s:02}с", "{m}m {s:02}s", "{m}m {s:02}s")
     } else {
-        crate::tf!("{s}с", "{s}s")
+        crate::tf!("{s}с", "{s}s", "{s}s")
     }
 }
 

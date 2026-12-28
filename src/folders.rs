@@ -110,7 +110,7 @@ impl FolderPicker {
                         });
                     }
                     Err(err) => {
-                        self.error = crate::tf!("Нет доступа: {err}", "No access: {err}");
+                        self.error = crate::tf!("Нет доступа: {err}", "No access: {err}", "Sin acceso: {err}");
                     }
                 }
             }
@@ -144,7 +144,7 @@ impl FolderPicker {
         if path.is_dir() {
             self.open(path);
         } else {
-            self.error = crate::tf!("Папка не найдена: {text}", "Folder not found: {text}");
+            self.error = crate::tf!("Папка не найдена: {text}", "Folder not found: {text}", "Carpeta no encontrada: {text}");
         }
     }
 

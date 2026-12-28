@@ -154,7 +154,11 @@ impl Onboarding {
         let has_folders = !self.folders.is_empty();
         let any_selected = self.folders.iter().any(|f| f.selected);
 
-        let detected_name = if self.detected == "ru" { "Russian" } else { "English" };
+        let detected_name = match self.detected {
+            "ru" => "Russian",
+            "es" => "Spanish",
+            _ => "English",
+        };
         let (title, subtitle) = match self.step {
             Step::Language => (
                 "Language",
@@ -195,10 +199,10 @@ impl Onboarding {
 
         // Карточка примерно одной высоты на всех шагах, поэтому центрируем
         // её по вертикали, а не прижимаем к заголовку.
-        let expected_h = if matches!(self.step, Step::Folders) {
-            430.0
-        } else {
-            390.0
+        let expected_h = match self.step {
+            Step::Language => 460.0,
+            Step::Folders => 430.0,
+            _ => 390.0,
         };
         ui.add_space(((ui.available_height() - expected_h) * 0.5).clamp(8.0, 240.0));
         let total_w = ui.available_width();
@@ -244,6 +248,16 @@ impl Onboarding {
                                 self.lang == "ru",
                             ) {
                                 self.lang = "ru".into();
+                            }
+                            ui.add_space(10.0);
+                            if language_choice(
+                                ui,
+                                theme,
+                                "Spanish",
+                                "Spanish interface",
+                                self.lang == "es",
+                            ) {
+                                self.lang = "es".into();
                             }
                         }
                         Step::Appearance => {
@@ -663,18 +677,22 @@ pub fn system_language() -> &'static str {
             fn GetUserDefaultUILanguage() -> u16;
         }
         let primary = unsafe { GetUserDefaultUILanguage() } & 0x03ff;
-        if primary == 0x0019 {
-            "ru"
-        } else {
-            "en"
+        match primary {
+            0x0019 => "ru",
+            0x000A => "es",
+            _ => "en",
         }
     }
     #[cfg(not(windows))]
     {
         for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
             if let Ok(value) = std::env::var(key) {
-                if value.to_ascii_lowercase().starts_with("ru") {
+                let value = value.to_ascii_lowercase();
+                if value.starts_with("ru") {
                     return "ru";
+                }
+                if value.starts_with("es") {
+                    return "es";
                 }
             }
         }

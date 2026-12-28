@@ -11,7 +11,7 @@ pub struct AppSettings {
     pub dark: bool,
     /// true-black dark palette for OLED displays.
     pub oled: bool,
-    /// ru | en — язык интерфейса (см. i18n.rs).
+    /// ru | en | es — язык интерфейса (см. i18n.rs).
     pub lang: String,
     /// "#rrggbb" или "system" — брать системный акцент.
     pub seed: String,

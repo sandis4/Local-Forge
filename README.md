@@ -30,7 +30,8 @@ lets you pick the theme and requires model folders from LM Studio or Ollama.
 At least one model folder from those apps is required before setup can
 finish; the **Model app required** step can re-scan after they are installed.
 The onboarding text and buttons are English; the selected language is applied
-to the app afterwards. Existing installations skip it. The bottom of the
+to the app afterwards (Russian, English or Spanish). Existing installations
+skip it. The bottom of the
 Settings tab shows whether the Python dependencies are installed and lets you
 install them or check again; settings are saved before that prompt appears.
 

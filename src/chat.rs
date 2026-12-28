@@ -63,7 +63,7 @@ fn entry_label(m: &ModelEntry) -> String {
     if let Some(act) = &m.active {
         line.push_str(&format!(" ({act})"));
     }
-    line.push_str(&crate::tf!("   · {:.0} МБ", "   · {:.0} MB", m.size_mb));
+    line.push_str(&crate::tf!("   · {:.0} МБ", "   · {:.0} MB", "   · {:.0} MB", m.size_mb));
     line
 }
 
@@ -80,7 +80,7 @@ fn active_hint(name: &str) -> Option<String> {
             j -= 1;
         }
         if j > 0 && bytes[j - 1] == b'E' {
-            return Some(crate::tf!("{} акт.", "{} active", &upper[j..=i]));
+            return Some(crate::tf!("{} акт.", "{} active", "{} activos", &upper[j..=i]));
         }
     }
     None
@@ -607,10 +607,10 @@ impl Chat {
         }
         let script = engine_dir.join("chat_engine.py");
         if !script.exists() {
-            return Err(crate::tf!("нет '{}'", "missing '{}'", script.display()));
+            return Err(crate::tf!("нет '{}'", "missing '{}'", "falta «{}»", script.display()));
         }
         let runner = Runner::spawn(python, &[script.to_string_lossy().into_owned()], ws)
-            .map_err(|e| crate::tf!("не удалось запустить движок чата: {e}", "failed to start the chat engine: {e}"))?;
+            .map_err(|e| crate::tf!("не удалось запустить движок чата: {e}", "failed to start the chat engine: {e}", "no se pudo iniciar el motor del chat: {e}"))?;
         self.engine = Some(runner);
         Ok(())
     }
@@ -685,7 +685,7 @@ impl Chat {
         if !sent {
             self.error = Some(crate::tf!(
                 "Не удалось передать команду загрузки движку.",
-                "Could not send the load command to the engine.").to_string());
+                "Could not send the load command to the engine.", "No se pudo enviar la orden de carga al motor.").to_string());
             self.status = Status::Failed;
             self.load_started = None;
         }
@@ -844,7 +844,7 @@ impl Chat {
                     .join("\n");
                 self.error = Some(crate::tf!(
                     "Движок чата завершился (код {code}) без события ready. Журнал:\n{tail}",
-                    "Chat engine exited (code {code}) without a ready event. Log:\n{tail}"
+                    "Chat engine exited (code {code}) without a ready event. Log:\n{tail}", "El motor del chat terminó (código {code}) sin evento ready. Registro:\n{tail}"
                 ));
                 self.status = Status::Failed;
                 self.load_started = None;
@@ -863,7 +863,7 @@ impl Chat {
                         .join("\n");
                     self.error = Some(crate::tf!(
                         "Движок не отвечает 3 минуты. Журнал:\n{tail}\nПолный лог: %TEMP%\\local_forge_chat.log",
-                        "The engine has not responded for 3 minutes. Log:\n{tail}\nFull log: %TEMP%\\local_forge_chat.log"
+                        "The engine has not responded for 3 minutes. Log:\n{tail}\nFull log: %TEMP%\\local_forge_chat.log", "El motor no ha respondido en 3 minutos. Registro:\n{tail}\nRegistro completo: %TEMP%\\local_forge_chat.log"
                     ));
                     self.status = Status::Failed;
                     self.load_started = None;
@@ -886,7 +886,7 @@ impl Chat {
                 self.loading_msg = message;
             }
             ChatEvent::Thinking { step } => {
-                self.agent_meta = crate::tf!("шаг {step}: генерирую аргументы…", "step {step}: generating arguments…");
+                self.agent_meta = crate::tf!("шаг {step}: генерирую аргументы…", "step {step}: generating arguments…", "paso {step}: generando argumentos…");
             }
             ChatEvent::Heartbeat => {
                 self.agent_meta = tr("генерирую… долгая запись — это нормально").into();
@@ -926,12 +926,12 @@ impl Chat {
             }
             ChatEvent::Web { engine, found, note } => {
                 if found == 0 {
-                    self.web_note = crate::tf!("Ищу в {engine}…", "Searching {engine}…");
+                    self.web_note = crate::tf!("Ищу в {engine}…", "Searching {engine}…", "Buscando en {engine}…");
                 } else {
-                    self.web_note = crate::tf!("{engine}: {found} источников", "{engine}: {found} sources");
+                    self.web_note = crate::tf!("{engine}: {found} источников", "{engine}: {found} sources", "{engine}: {found} fuentes");
                 }
                 if !note.is_empty() && found > 0 {
-                    self.web_note = crate::tf!("{engine}: {found} источников · {note}", "{engine}: {found} sources · {note}");
+                    self.web_note = crate::tf!("{engine}: {found} источников · {note}", "{engine}: {found} sources · {note}", "{engine}: {found} fuentes · {note}");
                 }
             }
             ChatEvent::Ready { backend, info } => {
@@ -1068,7 +1068,7 @@ impl Chat {
                     self.rescan(ws);
                 }
                 if let (Some(tok), Status::Ready) = (self.tok_s, self.status) {
-                    ui.label(theme.label(crate::tf!("{tok:.2} ток/с", "{tok:.2} tok/s")));
+                    ui.label(theme.label(crate::tf!("{tok:.2} ток/с", "{tok:.2} tok/s", "{tok:.2} tok/s")));
                 }
                 if !self.backend.is_empty() {
                     theme::chip(ui, theme, &self.backend);
@@ -1079,7 +1079,7 @@ impl Chat {
                     ui.label(
                         RichText::new(crate::tf!(
                             "≈ {:.1} ГБ",
-                            "≈ {:.1} GB",
+                            "≈ {:.1} GB", "≈ {:.1} GB",
                             est.total_gb
                         ))
                         .size(12.0)
@@ -1159,14 +1159,14 @@ impl Chat {
                         .or_else(|| m.total.map(models::fmt_params))
                         .unwrap_or_default();
                     if params.is_empty() {
-                        crate::tf!("{:.0} МБ", "{:.0} MB", m.size_mb)
+                        crate::tf!("{:.0} МБ", "{:.0} MB", "{:.0} MB", m.size_mb)
                     } else {
-                        crate::tf!("{params} · {:.0} МБ", "{params} · {:.0} MB", m.size_mb)
+                        crate::tf!("{params} · {:.0} МБ", "{params} · {:.0} MB", "{params} · {:.0} MB", m.size_mb)
                     }
                 }
                 None => tr("Выбери модель сверху.").to_string(),
             },
-            Status::Loading => crate::tf!("Загружаю… {}", "Loading… {}", self.loading_msg),
+            Status::Loading => crate::tf!("Загружаю… {}", "Loading… {}", "Cargando… {}", self.loading_msg),
             Status::Ready => format!("{} · {}", self.model, self.info),
             Status::Generating => tr("Генерирую…").to_string(),
             Status::Failed => tr("Не удалось загрузить модель — смотри ошибку выше.").to_string(),
@@ -1209,7 +1209,7 @@ impl Chat {
                         "Локальный
 интеллект.",
                         "Local
-intelligence."
+intelligence.", "Inteligencia\nlocal."
                     ))
                     .font(egui::FontId::new(50.0, egui::FontFamily::Proportional))
                     .color(p.on_surface),
@@ -1437,13 +1437,13 @@ intelligence."
         ui.label(
             RichText::new(crate::tf!(
                 "≈ {:.1} ГБ: веса {:.1} + KV {:.1} + буфер {:.1}{}",
-                "≈ {:.1} GB: weights {:.1} + KV {:.1} + buffer {:.1}{}",
+                "≈ {:.1} GB: weights {:.1} + KV {:.1} + buffer {:.1}{}", "≈ {:.1} GB: pesos {:.1} + KV {:.1} + búfer {:.1}{}",
                 est.total_gb,
                 est.weights_gb,
                 est.kv_gb,
                 est.compute_gb,
                 if est.draft_gb > 0.0 {
-                    crate::tf!(" + draft {:.1}", " + draft {:.1}", est.draft_gb)
+                    crate::tf!(" + draft {:.1}", " + draft {:.1}", " + borrador {:.1}", est.draft_gb)
                 } else {
                     String::new()
                 }
@@ -1457,16 +1457,16 @@ intelligence."
         };
         let (mark, color) = fit_mark(theme, est.fit);
         let verdict = match est.fit {
-            crate::memory::Fit::Fits => crate::tf!("влезает в {}", "fits in {}", name),
+            crate::memory::Fit::Fits => crate::tf!("влезает в {}", "fits in {}", "cabe en {}", name),
             crate::memory::Fit::RamOnly => format!(
                 "{} ({:.1} {})",
-                crate::tf!("не влезает в VRAM — пойдёт через RAM/mmap", "does not fit VRAM — RAM/mmap"),
+                crate::tf!("не влезает в VRAM — пойдёт через RAM/mmap", "does not fit VRAM — RAM/mmap", "no cabe en la VRAM: RAM/mmap"),
                 est.ram_free_gb,
                 tr("RAM свободно")
             ),
             crate::memory::Fit::TooBig => crate::tf!(
                 "не влезает и в {} — нужен mmap с диска",
-                "does not fit even in {} — disk mmap needed",
+                "does not fit even in {} — disk mmap needed", "no cabe ni en {}: se necesita mmap desde disco",
                 name
             ),
             crate::memory::Fit::Unknown => tr("нет модели — оценка недоступна").to_string(),
@@ -1475,7 +1475,7 @@ intelligence."
             ui.label(
                 RichText::new(crate::tf!(
                     "{} {:.1} ГБ · {}",
-                    "{} {:.1} GB · {}",
+                    "{} {:.1} GB · {}", "{} {:.1} GB · {}",
                     name,
                     avail,
                     verdict
@@ -2050,7 +2050,7 @@ mod tests {
         chat.max_tokens = "8".into();
         chat.load("python", engine, ws);
         if !wait_for(&mut chat, Status::Ready, 240) {
-            eprintln!("{}", crate::tf!("STDERR движка: {:?}", "Engine STDERR: {:?}", chat.log.iter().collect::<Vec<_>>()));
+            eprintln!("{}", crate::tf!("STDERR движка: {:?}", "Engine STDERR: {:?}", "STDERR del motor: {:?}", chat.log.iter().collect::<Vec<_>>()));
             panic!("{} {:?}", tr("модель не загрузилась:"), chat.error);
         }
         chat.input = "Say hi".into();

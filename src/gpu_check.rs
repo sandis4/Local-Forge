@@ -41,7 +41,7 @@ pub fn run(python: &str, engine: &Path, ws: &Path) -> Result<GpuInfo, String> {
     if !script.exists() {
         return Err(crate::tf!(
             "Нет файла '{}' — проверка NVIDIA недоступна",
-            "Missing '{}' — NVIDIA check is unavailable",
+            "Missing '{}' — NVIDIA check is unavailable", "Falta «{}»: la comprobación NVIDIA no está disponible",
             script.display()
         )
         .to_string());
@@ -62,18 +62,18 @@ pub fn run(python: &str, engine: &Path, ws: &Path) -> Result<GpuInfo, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|e| crate::tf!("Не удалось запустить {python}: {e}", "Failed to start {python}: {e}").to_string())?;
+        .map_err(|e| crate::tf!("Не удалось запустить {python}: {e}", "Failed to start {python}: {e}", "No se pudo iniciar {python}: {e}").to_string())?;
 
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let short: String = err.trim().chars().take(400).collect();
-        return Err(crate::tf!("Проверка NVIDIA упала: {short}", "NVIDIA check failed: {short}").to_string());
+        return Err(crate::tf!("Проверка NVIDIA упала: {short}", "NVIDIA check failed: {short}", "Error en la comprobación NVIDIA: {short}").to_string());
     }
     let text = String::from_utf8_lossy(&out.stdout);
     serde_json::from_str::<GpuInfo>(text.trim()).map_err(|e| {
         let tail: String = text.chars().rev().take(300).collect::<String>().chars().rev().collect();
         crate::tf!("Не удалось разобрать ответ проверки NVIDIA: {e}. Конец: {tail}",
-                   "Could not parse the NVIDIA check response: {e}. Tail: {tail}")
+                   "Could not parse the NVIDIA check response: {e}. Tail: {tail}", "No se pudo analizar la respuesta de la comprobación NVIDIA: {e}. Final: {tail}")
             .to_string()
     })
 }

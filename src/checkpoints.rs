@@ -88,13 +88,13 @@ fn ago(t: SystemTime) -> String {
         Ok(d) => {
             let s = d.as_secs();
             if s < 60 {
-                crate::tf!("{s}с назад", "{s}s ago")
+                crate::tf!("{s}с назад", "{s}s ago", "hace {s}s")
             } else if s < 3600 {
-                crate::tf!("{}м назад", "{}m ago", s / 60)
+                crate::tf!("{}м назад", "{}m ago", "hace {}m", s / 60)
             } else if s < 86400 {
-                crate::tf!("{}ч назад", "{}h ago", s / 3600)
+                crate::tf!("{}ч назад", "{}h ago", "hace {}h", s / 3600)
             } else {
-                crate::tf!("{}д назад", "{}d ago", s / 86400)
+                crate::tf!("{}д назад", "{}d ago", "hace {}d", s / 86400)
             }
         }
         Err(_) => "—".into(),
@@ -103,19 +103,19 @@ fn ago(t: SystemTime) -> String {
 
 pub fn print(out: &Path) {
     if !out.exists() {
-        println!("{}", crate::tf!("Папки '{}' нет — обучение ещё не запускалось.", "Folder '{}' does not exist — training has not started yet.", out.display()));
+        println!("{}", crate::tf!("Папки '{}' нет — обучение ещё не запускалось.", "Folder '{}' does not exist — training has not started yet.", "La carpeta «{}» no existe: el entrenamiento aún no ha empezado.", out.display()));
         return;
     }
     let rows = scan(out);
     if rows.is_empty() {
-        println!("{}", crate::tf!("В '{}' нет чекпоинтов.", "No checkpoints in '{}'.", out.display()));
+        println!("{}", crate::tf!("В '{}' нет чекпоинтов.", "No checkpoints in '{}'.", "No hay puntos de control en «{}».", out.display()));
         return;
     }
     println!("{:<40} {:>8}  {:>10}  {}", tr("чекпоинт"), tr("шаг"), tr("размер"), tr("изменён"));
     println!("{}", "-".repeat(80));
     for r in rows {
         let step = r.step.map(|s| s.to_string()).unwrap_or_else(|| "—".into());
-        println!("{}", crate::tf!("{:<40} {:>8}  {:>8.1} МБ  {}", "{:<40} {:>8}  {:>8.1} MB  {}",
+        println!("{}", crate::tf!("{:<40} {:>8}  {:>8.1} МБ  {}", "{:<40} {:>8}  {:>8.1} MB  {}", "{:<40} {:>8}  {:>8.1} MB  {}",
             r.name,
             step,
             r.size_mb,

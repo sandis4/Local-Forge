@@ -141,7 +141,7 @@ pub fn run(python: &str, engine: &Path, ws: &Path, settings: &Settings) -> Resul
         }
     }
     if !script.exists() {
-        return Err(crate::tf!("нет '{}' — нечем проверять настройки", "missing '{}' — nothing to validate settings with", script.display()));
+        return Err(crate::tf!("нет '{}' — нечем проверять настройки", "missing '{}' — nothing to validate settings with", "falta «{}»: no hay nada con lo que validar la configuración", script.display()));
     }
     let payload = serde_json::to_vec(settings).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(python);
@@ -159,7 +159,7 @@ pub fn run(python: &str, engine: &Path, ws: &Path, settings: &Settings) -> Resul
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| crate::tf!("не удалось запустить {python}: {e}", "failed to start {python}: {e}"))?;
+        .map_err(|e| crate::tf!("не удалось запустить {python}: {e}", "failed to start {python}: {e}", "no se pudo iniciar {python}: {e}"))?;
     if let Some(mut si) = child.stdin.take() {
         let _ = si.write_all(&payload);
     }
@@ -167,11 +167,11 @@ pub fn run(python: &str, engine: &Path, ws: &Path, settings: &Settings) -> Resul
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let short: String = err.trim().chars().take(300).collect();
-        return Err(crate::tf!("проверка упала: {short}", "check crashed: {short}"));
+        return Err(crate::tf!("проверка упала: {short}", "check crashed: {short}", "la comprobación falló: {short}"));
     }
     let text = String::from_utf8_lossy(&out.stdout);
     serde_json::from_str::<Report>(text.trim()).map_err(|e| {
         let tail: String = text.chars().rev().take(200).collect::<String>().chars().rev().collect();
-        crate::tf!("не разобрал отчёт проверки: {e}. Ответ: {tail}", "failed to parse the check report: {e}. Response: {tail}")
+        crate::tf!("не разобрал отчёт проверки: {e}. Ответ: {tail}", "failed to parse the check report: {e}. Response: {tail}", "no se pudo analizar el informe de la comprobación: {e}. Respuesta: {tail}")
     })
 }

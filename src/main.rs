@@ -19,6 +19,7 @@ mod gpu_check;
 mod folders;
 mod gui;
 mod i18n;
+mod i18n_es;
 mod loaded;
 mod memory;
 mod mods;
@@ -537,7 +538,7 @@ fn workspace(given: &Option<PathBuf>) -> Result<PathBuf, String> {
     if let Some(p) = given {
         return Ok(p.clone());
     }
-    let cwd = std::env::current_dir().map_err(|e| crate::tf!("не смог определить рабочую папку: {e}", "failed to determine the working folder: {e}"))?;
+    let cwd = std::env::current_dir().map_err(|e| crate::tf!("не смог определить рабочую папку: {e}", "failed to determine the working folder: {e}", "no se pudo determinar la carpeta de trabajo: {e}"))?;
     if let Some(p) = find_project(&cwd) {
         return Ok(p);
     }
@@ -585,7 +586,7 @@ fn log_error(msg: &str) {
 fn report_error(msg: &str) {
     log_error(msg);
     if has_console() {
-        println!("{}", crate::tf!("Ошибка: {msg}", "Error: {msg}"));
+        println!("{}", crate::tf!("Ошибка: {msg}", "Error: {msg}", "Error: {msg}"));
     } else {
         show_message_box("Forge Train", msg);
     }
@@ -611,7 +612,7 @@ fn show_message_box(_title: &str, text: &str) {
 
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
-        let msg = crate::tf!("Паника: {info}", "Panic: {info}");
+        let msg = crate::tf!("Паника: {info}", "Panic: {info}", "Pánico: {info}");
         log_error(&msg);
         if has_console() {
             eprintln!("{msg}");
@@ -749,10 +750,10 @@ fn quote_if_needed(s: &str) -> String {
 
 fn build_launch(a: &RunArgs) -> Result<Launch, String> {
     let ws = std::path::absolute(workspace(&a.common.project)?)
-        .map_err(|e| crate::tf!("не смог определить рабочую папку: {e}", "failed to determine the working folder: {e}"))?;
+        .map_err(|e| crate::tf!("не смог определить рабочую папку: {e}", "failed to determine the working folder: {e}", "no se pudo determinar la carpeta de trabajo: {e}"))?;
     let engine = resolve_engine(&a.common.engine)?;
     if !engine.join("main.py").exists() {
-        return Err(crate::tf!("в '{}' нет main.py", "'{}' has no main.py", engine.display()));
+        return Err(crate::tf!("в '{}' нет main.py", "'{}' has no main.py", "«{}» no tiene main.py", engine.display()));
     }
     let model = a.model.clone().unwrap_or_else(|| default_model(&ws));
     let data = resolve_data(&a.data, &ws);
@@ -825,53 +826,53 @@ fn run(a: RunArgs) -> Result<i32, String> {
         match gui::run(launch.clone(), a.start, &a.tab, a.theme.as_deref()) {
             Ok(()) => return Ok(0),
             Err(e) => {
-                println!("{}", crate::tf!("Не удалось открыть окно ({e}) — запускаю в терминале.", "Failed to open the window ({e}) — starting in the terminal."));
+                println!("{}", crate::tf!("Не удалось открыть окно ({e}) — запускаю в терминале.", "Failed to open the window ({e}) — starting in the terminal.", "No se pudo abrir la ventana ({e}): iniciando en la terminal."));
             }
         }
     }
 
     let runner = launch
         .spawn()
-        .map_err(|e| crate::tf!("не удалось запустить '{}': {e}", "failed to start '{}': {e}", launch.python))?;
+        .map_err(|e| crate::tf!("не удалось запустить '{}': {e}", "failed to start '{}': {e}", "no se pudo iniciar «{}»: {e}", launch.python))?;
 
     let cmdline = launch.cmdline();
     let mut app = ui::App::new();
     app.stats.model = Some(launch.model.clone());
     app.push_log(format!("$ {cmdline}"));
-    app.push_log(crate::tf!("рабочая папка: {}", "working folder: {}", launch.ws.display()));
-    app.push_log(crate::tf!("датасет: {}", "dataset: {}", launch.data));
+    app.push_log(crate::tf!("рабочая папка: {}", "working folder: {}", "carpeta de trabajo: {}", launch.ws.display()));
+    app.push_log(crate::tf!("датасет: {}", "dataset: {}", "conjunto de datos: {}", launch.data));
 
     let use_tui = a.tui && ui::stdout_is_tty();
     let code = if use_tui {
-        ui::run_tui(runner, app).map_err(|e| crate::tf!("дашборд упал: {e}", "dashboard crashed: {e}"))?
+        ui::run_tui(runner, app).map_err(|e| crate::tf!("дашборд упал: {e}", "dashboard crashed: {e}", "el panel falló: {e}"))?
     } else {
         if !ui::stdout_is_tty() {
             println!("$ {cmdline}");
-            println!("{}", crate::tf!("(вывод перенаправлен — обычный режим, дашборд отключён)", "(output redirected — normal mode, dashboard disabled)"));
+            println!("{}", crate::tf!("(вывод перенаправлен — обычный режим, дашборд отключён)", "(output redirected — normal mode, dashboard disabled)", "(salida redirigida: modo normal, panel desactivado)"));
         }
-        ui::run_plain(runner, app).map_err(|e| crate::tf!("ошибка запуска: {e}", "launch error: {e}"))?
+        ui::run_plain(runner, app).map_err(|e| crate::tf!("ошибка запуска: {e}", "launch error: {e}", "error de lanzamiento: {e}"))?
     };
 
     println!();
     if code == 0 {
-        println!("{}", crate::tf!("Готово. Адаптеры и чекпоинты: {}", "Done. Adapters and checkpoints: {}", launch.out));
+        println!("{}", crate::tf!("Готово. Адаптеры и чекпоинты: {}", "Done. Adapters and checkpoints: {}", "Listo. Adaptadores y puntos de control: {}", launch.out));
         println!("{}", crate::tf!(
             "Проверить в чате:  python python/test_chat.py --base <модель> --lora {}/final_model",
-            "Check in chat:  python python/test_chat.py --base <model> --lora {}/final_model",
+            "Check in chat:  python python/test_chat.py --base <model> --lora {}/final_model", "Comprobar en el chat:  python python/test_chat.py --base <model> --lora {}/final_model",
             launch.out
         ));
     } else {
-        println!("{}", crate::tf!("Процесс завершился с кодом {code}. Смотри вывод выше.", "Process finished with code {code}. See the output above."));
+        println!("{}", crate::tf!("Процесс завершился с кодом {code}. Смотри вывод выше.", "Process finished with code {code}. See the output above.", "El proceso terminó con el código {code}. Consulta la salida de arriba."));
     }
     Ok(code)
 }
 
 fn run_doctor(a: DoctorArgs) -> Result<i32, String> {
     let ws = std::path::absolute(workspace(&a.common.project)?)
-        .map_err(|e| crate::tf!("не смог определить рабочую папку: {e}", "failed to determine the working folder: {e}"))?;
+        .map_err(|e| crate::tf!("не смог определить рабочую папку: {e}", "failed to determine the working folder: {e}", "no se pudo determinar la carpeta de trabajo: {e}"))?;
     let engine = resolve_engine(&a.common.engine)?;
     if !engine.join("main.py").exists() {
-        return Err(crate::tf!("в '{}' нет main.py — укажи папку с движком", "'{}' has no main.py — specify the engine folder", engine.display()));
+        return Err(crate::tf!("в '{}' нет main.py — укажи папку с движком", "'{}' has no main.py — specify the engine folder", "«{}» no tiene main.py: indica la carpeta del motor", engine.display()));
     }
     let model = a.model.clone().unwrap_or_else(|| default_model(&ws));
     let model_path = {
@@ -884,5 +885,5 @@ fn run_doctor(a: DoctorArgs) -> Result<i32, String> {
     };
     let python = resolve_python(a.common.python.as_ref(), Some(&ws));
     doctor::run(&python, &engine, &model_path)
-        .map_err(|e| crate::tf!("не удалось запустить '{python}': {e}", "failed to start '{python}': {e}"))
+        .map_err(|e| crate::tf!("не удалось запустить '{python}': {e}", "failed to start '{python}': {e}", "no se pudo iniciar «{python}»: {e}"))
 }

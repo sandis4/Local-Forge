@@ -417,7 +417,7 @@ fn apply_flags(form: &mut Form, text: &str) -> (usize, usize, Vec<String>) {
         let v = value.clone().unwrap_or_default();
         let need = |v: &str, k: &str, problems: &mut Vec<String>| -> Option<String> {
             if v.is_empty() {
-                problems.push(crate::tf!("--{k} без значения", "--{k} without a value"));
+                problems.push(crate::tf!("--{k} без значения", "--{k} without a value", "--{k} sin valor"));
                 None
             } else {
                 Some(v.to_string())
@@ -938,18 +938,18 @@ impl GuiApp {
             self.cmd_status = if problems.is_empty() {
                 tr("Не нашёл флагов — нужна строка вида --model ...").into()
             } else {
-                crate::tf!("Не понял: {}", "Did not understand: {}", problems.join(", "))
+                crate::tf!("Не понял: {}", "Did not understand: {}", "No entendí: {}", problems.join(", "))
             };
             return;
         }
         self.plan_applied = true;
         self.checked_sig = None;
-        let mut status = crate::tf!("Применено: {applied} флагов", "Applied: {applied} flags");
+        let mut status = crate::tf!("Применено: {applied} флагов", "Applied: {applied} flags", "Aplicadas: {applied} opciones");
         if extra > 0 {
-            status.push_str(&crate::tf!(" · в доп. аргументы: {extra}", " · into extra args: {extra}"));
+            status.push_str(&crate::tf!(" · в доп. аргументы: {extra}", " · into extra args: {extra}", " · a argumentos extra: {extra}"));
         }
         if !problems.is_empty() {
-            status.push_str(&crate::tf!(" · пропущено: {}", " · skipped: {}", problems.join(", ")));
+            status.push_str(&crate::tf!(" · пропущено: {}", " · skipped: {}", " · omitidos: {}", problems.join(", ")));
         }
         self.cmd_status = status;
         self.start_check();
@@ -1049,7 +1049,7 @@ impl GuiApp {
                 self.check = CheckState::Failed(e.clone());
                 if self.pending_start {
                     self.pending_start = false;
-                    self.error = Some(crate::tf!("Проверка недоступна: {e}", "Check unavailable: {e}"));
+                    self.error = Some(crate::tf!("Проверка недоступна: {e}", "Check unavailable: {e}", "Comprobación no disponible: {e}"));
                     self.start_training();
                 }
             }
@@ -1095,7 +1095,7 @@ impl GuiApp {
             Err(e) => {
                 self.error = Some(crate::tf!(
                     "Не удалось запустить {} ({}). Укажи интерпретатор: --python <путь к python.exe>",
-                    "Failed to start {} ({}). Specify the interpreter: --python <path to python.exe>",
+                    "Failed to start {} ({}). Specify the interpreter: --python <path to python.exe>", "No se pudo iniciar {} ({}). Indica el intérprete: --python <ruta a python.exe>",
                     launch.python, e
                 ))
             }
@@ -1203,14 +1203,14 @@ impl GuiApp {
                 if r.python_ok {
                     ui.label(crate::tf!(
                         "Python: {}",
-                        "Python: {}",
+                        "Python: {}", "Python: {}",
                         r.exe.clone().unwrap_or_else(|| r.python.clone())
                     ));
                 } else {
                     ui.label(
                         egui::RichText::new(crate::tf!(
                             "Python не запускается: {}. Проверь путь в Настройках или установи Python 3.10+.",
-                            "Python did not start: {}. Check the path in Settings or install Python 3.10+.",
+                            "Python did not start: {}. Check the path in Settings or install Python 3.10+.", "Python no se inició: {}. Comprueba la ruta en Configuración o instala Python 3.10+.",
                             r.error.clone().unwrap_or_else(|| r.python.clone())
                         ))
                         .color(self.theme.pal.error),
@@ -1221,7 +1221,7 @@ impl GuiApp {
                     if cuda {
                         ui.label(crate::tf!(
                             "PyTorch CUDA: доступна {} · {}",
-                            "PyTorch CUDA: available {} · {}",
+                            "PyTorch CUDA: available {} · {}", "PyTorch CUDA: disponible {} · {}",
                             r.torch_cuda.clone().unwrap_or_else(|| "?".into()),
                             r.gpu.clone().unwrap_or_else(|| "GPU".into())
                         ));
@@ -2098,9 +2098,17 @@ impl GuiApp {
             });
             ui.horizontal(|ui| {
                 ui.label(self.theme.label(tr("Язык интерфейса")));
-                let cur = if self.settings.lang == "en" { "EN" } else { "RU" };
-                if let Some(v) = theme::segmented(ui, &self.theme, &["RU", "EN"], cur) {
-                    let lang = if v == "EN" { "en" } else { "ru" };
+                let cur = match self.settings.lang.as_str() {
+                    "en" => "EN",
+                    "es" => "ES",
+                    _ => "RU",
+                };
+                if let Some(v) = theme::segmented(ui, &self.theme, &["RU", "EN", "ES"], cur) {
+                    let lang = match v.as_str() {
+                        "EN" => "en",
+                        "ES" => "es",
+                        _ => "ru",
+                    };
                     if lang != self.settings.lang {
                         self.settings.lang = lang.into();
                         crate::i18n::set_lang(&self.settings.lang);
@@ -2258,7 +2266,7 @@ impl GuiApp {
                         .unwrap_or_else(|| "GPU".into());
                     ui.label(self.theme.label(&crate::tf!(
                         "CUDA доступна: {ver} · {gpu}",
-                        "CUDA available: {ver} · {gpu}"
+                        "CUDA available: {ver} · {gpu}", "CUDA disponible: {ver} · {gpu}"
                     )));
                 } else {
                     ui.label(
@@ -2364,7 +2372,7 @@ impl GuiApp {
             });
             ui.label(
                 self.theme
-                    .label(crate::tf!("Рабочая папка: {}", "Working folder: {}", self.base.ws.display())),
+                    .label(crate::tf!("Рабочая папка: {}", "Working folder: {}", "Carpeta de trabajo: {}", self.base.ws.display())),
             );
         });
 
@@ -2443,7 +2451,7 @@ impl GuiApp {
             ui.label(self.theme.section(tr("О программе")));
             ui.label(self.theme.label(crate::tf!(
                 "Local Forge {} · публичная бета",
-                "Local Forge {} · public beta",
+                "Local Forge {} · public beta", "Local Forge {} · beta pública",
                 env!("CARGO_PKG_VERSION")
             )));
             ui.label(self.theme.label(tr("Локальный запуск GGUF-моделей, хаб, обучение и публичный API. Без облака.")));
@@ -2471,7 +2479,7 @@ impl GuiApp {
                     if !r.python_ok {
                         ui.label(self.theme.label(crate::tf!(
                             "Python не запускается: {}",
-                            "Python did not start: {}",
+                            "Python did not start: {}", "Python no se inició: {}",
                             r.error.clone().unwrap_or_else(|| r.python.clone())
                         )));
                     }
@@ -2553,10 +2561,10 @@ impl GuiApp {
         let dir = crate::mods::mods_dir();
         self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(self.theme.section(crate::tf!("Моды и MCP", "Mods and MCP")));
+            ui.label(self.theme.section(crate::tf!("Моды и MCP", "Mods and MCP", "Mods y MCP")));
             ui.label(self.theme.label(crate::tf!(
                 "Моды дают агенту дополнительные инструменты: каждая папка в mods — это mod.json и MCP-сервер (stdio, JSON-RPC). Свой MCP можно создать вручную по кнопке ниже или попросить агента в чате — он вызовет create_mcp_tool и инструменты появятся на следующем шаге.",
-                "Mods add custom tools to the agent: each folder in mods holds a mod.json and an MCP server (stdio, JSON-RPC). Create your own MCP manually with the button below, or ask the agent in chat — it calls create_mcp_tool and the tools appear on the next step."
+                "Mods add custom tools to the agent: each folder in mods holds a mod.json and an MCP server (stdio, JSON-RPC). Create your own MCP manually with the button below, or ask the agent in chat — it calls create_mcp_tool and the tools appear on the next step.", "Los mods añaden herramientas personalizadas al agente: cada carpeta en mods contiene un mod.json y un servidor MCP (stdio, JSON-RPC). Crea tu propio MCP manualmente con el botón de abajo o pide al agente en el chat que lo cree: llama a create_mcp_tool y las herramientas aparecen en el siguiente paso."
             )));
             ui.label(
                 RichText::new(dir.display().to_string())
@@ -2565,21 +2573,21 @@ impl GuiApp {
             );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                let open_label = crate::tf!("Открыть папку модов", "Open mods folder");
+                let open_label = crate::tf!("Открыть папку модов", "Open mods folder", "Abrir carpeta de mods");
                 if theme::button(ui, &self.theme, &open_label, ButtonKind::Tonal, true).clicked() {
                     match crate::mods::ensure_dir().and_then(|d| crate::mods::open_dir(&d)) {
                         Ok(()) => self.mods_note = None,
                         Err(e) => self.mods_note = Some(e),
                     }
                 }
-                let create_label = crate::tf!("Создать пример MCP", "Create MCP example");
+                let create_label = crate::tf!("Создать пример MCP", "Create MCP example", "Crear ejemplo MCP");
                 if theme::button(ui, &self.theme, &create_label, ButtonKind::Tonal, true).clicked() {
                     match crate::mods::create_example() {
                         Ok(path) => {
                             let _ = crate::mods::open_dir(&path);
                             self.mods_note = Some(crate::tf!(
                                 "Создан пример: {}",
-                                "Created example: {}",
+                                "Created example: {}", "Ejemplo creado: {}",
                                 path.display()
                             ));
                         }
@@ -2595,7 +2603,7 @@ impl GuiApp {
             if mods.is_empty() {
                 ui.label(self.theme.label(crate::tf!(
                     "Модов пока нет. Инструменты появятся у агента после добавления папки с mod.json; движок подхватит их при следующем запуске агента.",
-                    "No mods yet. Tools become available to the agent after you add a folder with a mod.json; the engine picks them up the next time the agent runs."
+                    "No mods yet. Tools become available to the agent after you add a folder with a mod.json; the engine picks them up the next time the agent runs.", "Aún no hay mods. Las herramientas estarán disponibles para el agente cuando añadas una carpeta con un mod.json; el motor las recogerá la próxima vez que se ejecute el agente."
                 )));
             } else {
                 for m in mods {
@@ -2611,11 +2619,11 @@ impl GuiApp {
                                 .color(p.on_surface),
                         );
                         let status = if !m.enabled {
-                            crate::tf!("отключён", "disabled").to_string()
+                            crate::tf!("отключён", "disabled", "desactivado").to_string()
                         } else if m.mcp_ok {
                             "MCP".to_string()
                         } else {
-                            crate::tf!("нет MCP", "no MCP").to_string()
+                            crate::tf!("нет MCP", "no MCP", "sin MCP").to_string()
                         };
                         theme::chip(ui, &self.theme, &status);
                         ui.label(
@@ -2634,7 +2642,7 @@ impl GuiApp {
             ui.add_space(4.0);
             ui.label(self.theme.label(crate::tf!(
                 "Инструменты модов получают в агенте префикс mcp_<id>__ и видны модели как обычные tools. Ошибки MCP-серверов пишутся в журнал чата.",
-                "Mod tools get the prefix mcp_<id>__ and are presented to the model as regular tools. MCP server errors go to the chat log."
+                "Mod tools get the prefix mcp_<id>__ and are presented to the model as regular tools. MCP server errors go to the chat log.", "Las herramientas de mods reciben el prefijo mcp_<id>__ y se muestran al modelo como herramientas normales. Los errores del servidor MCP van al registro del chat."
             )));
         });
     }
@@ -2724,19 +2732,19 @@ impl GuiApp {
                     };
                     let mut parts: Vec<String> = Vec::new();
                     if let Some(pid) = m.pid {
-                        parts.push(crate::tf!("PID {}", "PID {}", pid));
+                        parts.push(crate::tf!("PID {}", "PID {}", "PID {}", pid));
                     }
                     if let Some(mb) = m.size_mb {
-                        parts.push(crate::tf!("{:.0} МБ", "{:.0} MB", mb));
+                        parts.push(crate::tf!("{:.0} МБ", "{:.0} MB", "{:.0} MB", mb));
                     }
                     if let Some(v) = m.vram_mb {
-                        parts.push(crate::tf!("VRAM {:.0} МБ", "VRAM {:.0} MB", v));
+                        parts.push(crate::tf!("VRAM {:.0} МБ", "VRAM {:.0} MB", "VRAM {:.0} MB", v));
                     }
                     if let Some(ctx) = m.ctx {
-                        parts.push(crate::tf!("контекст {}", "context {}", ctx));
+                        parts.push(crate::tf!("контекст {}", "context {}", "contexto {}", ctx));
                     }
                     if let Some(port) = m.port {
-                        parts.push(crate::tf!("порт {}", "port {}", port));
+                        parts.push(crate::tf!("порт {}", "port {}", "puerto {}", port));
                     }
                     loaded_row(ui, &self.theme, &m.name, badge, &parts.join(" · "), color);
                     extra += 1;
@@ -2904,10 +2912,10 @@ impl GuiApp {
                     }
                     ui.horizontal_wrapped(|ui| {
                         if let Some(v) = &info.installed {
-                            ui.label(RichText::new(crate::tf!("Установлено: {}", "Installed: {}", v)).size(12.5).color(p.on_surface_variant));
+                            ui.label(RichText::new(crate::tf!("Установлено: {}", "Installed: {}", "Instalados: {}", v)).size(12.5).color(p.on_surface_variant));
                         }
                         if let Some(v) = &info.latest {
-                            ui.label(RichText::new(crate::tf!("Последняя: {}", "Latest: {}", v)).size(12.5).color(p.on_surface_variant));
+                            ui.label(RichText::new(crate::tf!("Последняя: {}", "Latest: {}", "Última: {}", v)).size(12.5).color(p.on_surface_variant));
                         }
                     });
                     match info.update_available {
@@ -2924,7 +2932,7 @@ impl GuiApp {
                     }
                     if let Some(src) = &info.source {
                         ui.label(
-                            RichText::new(crate::tf!("Источник: {}", "Source: {}", src))
+                            RichText::new(crate::tf!("Источник: {}", "Source: {}", "Fuente: {}", src))
                                 .size(11.0)
                                 .color(p.on_surface_variant),
                         );
@@ -2989,10 +2997,10 @@ impl GuiApp {
             ui.set_width(ui.available_width());
             let (status_text, status_color) = match &self.check {
                 CheckState::Done(rep) if rep.errors > 0 => {
-                    (crate::tf!("ошибок: {}", "errors: {}", rep.errors), p.error)
+                    (crate::tf!("ошибок: {}", "errors: {}", "errores: {}", rep.errors), p.error)
                 }
                 CheckState::Done(rep) if rep.warnings > 0 => {
-                    (crate::tf!("предупреждений: {}", "warnings: {}", rep.warnings), warn_color())
+                    (crate::tf!("предупреждений: {}", "warnings: {}", "avisos: {}", rep.warnings), warn_color())
                 }
                 CheckState::Done(_) => (tr("проверка пройдена").to_string(), ok_color()),
                 CheckState::Running(_) => (tr("проверяю…").to_string(), p.primary),
@@ -3018,11 +3026,11 @@ impl GuiApp {
             if let CheckState::Done(rep) = &self.check {
                 let hw = &rep.hardware;
                 self.preview_row(ui, tr("Оборудование"), if hw.cuda.unwrap_or(false) {
-                    crate::tf!("{} / {:.1} ГБ VRAM", "{} / {:.1} GB VRAM", hw.gpu.clone().unwrap_or_default(), hw.vram_gb.unwrap_or(0.0))
+                    crate::tf!("{} / {:.1} ГБ VRAM", "{} / {:.1} GB VRAM", "{} / {:.1} GB VRAM", hw.gpu.clone().unwrap_or_default(), hw.vram_gb.unwrap_or(0.0))
                 } else {
-                    crate::tf!("CPU {} потоков", "CPU {} threads", hw.cpu.unwrap_or(0))
+                    crate::tf!("CPU {} потоков", "CPU {} threads", "CPU: {} hilos", hw.cpu.unwrap_or(0))
                 });
-                self.preview_row(ui, tr("RAM свободно"), crate::tf!("{:.1} ГБ", "{:.1} GB", hw.ram_avail_gb.unwrap_or(0.0)));
+                self.preview_row(ui, tr("RAM свободно"), crate::tf!("{:.1} ГБ", "{:.1} GB", "{:.1} GB", hw.ram_avail_gb.unwrap_or(0.0)));
                 // Суммарная оценка из forge_plan (уровень "memory").
                 if let Some(m) = rep.checks.iter().find(|c| c.field == "memory") {
                     let color = match m.level.as_str() {
@@ -3054,10 +3062,10 @@ impl GuiApp {
                     ui.label(self.theme.label(tr("Проверяю настройки…")));
                 } else if let CheckState::Done(r) = &self.check {
                     if r.errors > 0 {
-                        ui.label(RichText::new(crate::tf!("Ошибок: {}", "Errors: {}", r.errors)).color(p.error).size(13.0));
+                        ui.label(RichText::new(crate::tf!("Ошибок: {}", "Errors: {}", "Errores: {}", r.errors)).color(p.error).size(13.0));
                     } else if r.warnings > 0 {
                         ui.label(
-                            RichText::new(crate::tf!("Предупреждений: {}", "Warnings: {}", r.warnings))
+                            RichText::new(crate::tf!("Предупреждений: {}", "Warnings: {}", "Avisos: {}", r.warnings))
                                 .color(warn_color())
                                 .size(13.0),
                         );
@@ -3313,19 +3321,19 @@ impl GuiApp {
                     ui.label(self.theme.label(tr("Считаю план и проверяю настройки…")));
                 }
                 CheckState::Failed(e) => {
-                    ui.label(RichText::new(crate::tf!("Проверка не удалась: {e}", "Check failed: {e}")).color(p.error));
+                    ui.label(RichText::new(crate::tf!("Проверка не удалась: {e}", "Check failed: {e}", "Error en la comprobación: {e}")).color(p.error));
                 }
                 CheckState::Done(r) => {
                     let hw = &r.hardware;
                     let gpu = if hw.cuda.unwrap_or(false) {
-                        crate::tf!("{} / {:.1} ГБ VRAM", "{} / {:.1} GB VRAM",
+                        crate::tf!("{} / {:.1} ГБ VRAM", "{} / {:.1} GB VRAM", "{} / {:.1} GB VRAM",
                             hw.gpu.clone().unwrap_or_default(),
                             hw.vram_gb.unwrap_or(0.0)
                         )
                     } else {
                         tr("CPU (без CUDA)").to_string()
                     };
-                    ui.label(self.theme.label(crate::tf!("CPU {} | RAM {:.1}/{:.1} ГБ | {} | диск {:.0} ГБ | torch {}", "CPU {} | RAM {:.1}/{:.1} GB | {} | disk {:.0} GB | torch {}",
+                    ui.label(self.theme.label(crate::tf!("CPU {} | RAM {:.1}/{:.1} ГБ | {} | диск {:.0} ГБ | torch {}", "CPU {} | RAM {:.1}/{:.1} GB | {} | disk {:.0} GB | torch {}", "CPU {} | RAM {:.1}/{:.1} GB | {} | disco {:.0} GB | torch {}",
                         hw.cpu.unwrap_or(0),
                         hw.ram_avail_gb.unwrap_or(0.0),
                         hw.ram_total_gb.unwrap_or(0.0),
@@ -3335,7 +3343,7 @@ impl GuiApp {
                     )))
                     .on_hover_text(format!("python: {}", hw.python.clone().unwrap_or_default()));
                     if let Some(strategy) = &r.plan.strategy {
-                        ui.label(self.theme.label(crate::tf!("автоплан: {}, веса {:.1} ГБ, контекст {}, accum {}, оптимизатор {}", "auto plan: {}, weights {:.1} GB, context {}, accum {}, optimizer {}",
+                        ui.label(self.theme.label(crate::tf!("автоплан: {}, веса {:.1} ГБ, контекст {}, accum {}, оптимизатор {}", "auto plan: {}, weights {:.1} GB, context {}, accum {}, optimizer {}", "plan automático: {}, pesos {:.1} GB, contexto {}, acumulación {}, optimizador {}",
                             strategy,
                             r.plan.weights_gb.unwrap_or(0.0),
                             r.plan.max_length.map(|v| v.to_string()).unwrap_or_else(|| "—".into()),
@@ -3386,15 +3394,15 @@ impl GuiApp {
                 ui.label(RichText::new(label).font(egui::FontId::new(15.0, theme::medium_family())).color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let eta = s.eta().map(human_duration).unwrap_or_else(|| "—".into());
-                    ui.label(self.theme.label(crate::tf!("осталось {eta}", "{eta} left")));
+                    ui.label(self.theme.label(crate::tf!("осталось {eta}", "{eta} left", "{eta} restante")));
                 });
             });
             ui.add_space(2.0);
             let total = s.total_steps.unwrap_or(0);
             let big = if total > 0 {
-                crate::tf!("Шаг {} из {}", "Step {} of {}", s.step, total)
+                crate::tf!("Шаг {} из {}", "Step {} of {}", "Paso {} de {}", s.step, total)
             } else {
-                crate::tf!("Шаг {}", "Step {}", s.step)
+                crate::tf!("Шаг {}", "Step {}", "Paso {}", s.step)
             };
             ui.label(RichText::new(big).font(egui::FontId::new(30.0, theme::medium_family())).color(p.on_surface));
             ui.add_space(6.0);
@@ -3402,10 +3410,10 @@ impl GuiApp {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(self.theme.label(format!("{:.1}%", s.progress() * 100.0)));
-                ui.label(self.theme.label(crate::tf!("эпоха {}", "epoch {}",
+                ui.label(self.theme.label(crate::tf!("эпоха {}", "epoch {}", "época {}",
                     s.epoch.map(|e| e.to_string()).unwrap_or_else(|| "—".into())
                 )));
-                ui.label(self.theme.label(crate::tf!("сохранений {}", "saves {}", s.saves)));
+                ui.label(self.theme.label(crate::tf!("сохранений {}", "saves {}", "guardados {}", s.saves)));
             });
         });
 
@@ -3453,10 +3461,10 @@ impl GuiApp {
             );
             ui.add_space(4.0);
             let loss = self.stats.loss.map(|v| format!("{v:.4}")).unwrap_or_else(|| "—".into());
-            ui.label(self.theme.label(crate::tf!("шагов {}, loss {}, сохранений {}", "steps {}, loss {}, saves {}",
+            ui.label(self.theme.label(crate::tf!("шагов {}, loss {}, сохранений {}", "steps {}, loss {}, saves {}", "pasos {}, pérdida {}, guardados {}",
                 self.stats.step, loss, self.stats.saves
             )));
-            ui.label(self.theme.label(crate::tf!("адаптеры: {}/final_model", "adapters: {}/final_model", self.form.out)));
+            ui.label(self.theme.label(crate::tf!("адаптеры: {}/final_model", "adapters: {}/final_model", "adaptadores: {}/final_model", self.form.out)));
         });
         ui.add_space(12.0);
         self.ui_log(ui, 280.0);
@@ -3724,7 +3732,7 @@ pub fn run(base: Launch, autostart: bool, start_tab: &str, theme_name: Option<&s
             Ok(Box::new(app))
         }),
     )
-    .map_err(|e| crate::tf!("не удалось открыть окно: {e}", "failed to open the window: {e}"))
+    .map_err(|e| crate::tf!("не удалось открыть окно: {e}", "failed to open the window: {e}", "no se pudo abrir la ventana: {e}"))
 }
 
 #[cfg(test)]
@@ -3743,7 +3751,7 @@ mod command_tests {
                 .iter()
                 .find(|(key, _)| key == k)
                 .cloned()
-                .unwrap_or_else(|| panic!("{}", crate::tf!("нет флага {k}", "no flag {k}")))
+                .unwrap_or_else(|| panic!("{}", crate::tf!("нет флага {k}", "no flag {k}", "no existe la opción {k}")))
         };
         assert_eq!(get("model").1.as_deref(), Some("models/gemma_base"));
         assert_eq!(get("epochs").1.as_deref(), Some("2"));

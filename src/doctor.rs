@@ -25,8 +25,8 @@ except Exception as e:
 
 pub fn run(python: &str, engine: &Path, model: &Path) -> std::io::Result<i32> {
     println!("python: {python}");
-    println!("{}", crate::tf!("движок: {}", "engine: {}", engine.display()));
-    println!("{}", crate::tf!("модель: {}", "model: {}", model.display()));
+    println!("{}", crate::tf!("движок: {}", "engine: {}", "motor: {}", engine.display()));
+    println!("{}", crate::tf!("модель: {}", "model: {}", "modelo: {}", model.display()));
     println!();
     let mut cmd = Command::new(python);
     #[cfg(windows)]

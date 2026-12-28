@@ -259,7 +259,7 @@ impl Downloads {
                     Action::Readme => tr("Читаю README…").into(),
                 };
             }
-            Err(e) => self.status = crate::tf!("Не удалось запустить: {e}", "Failed to start: {e}"),
+            Err(e) => self.status = crate::tf!("Не удалось запустить: {e}", "Failed to start: {e}", "No se pudo iniciar: {e}"),
         }
     }
 
@@ -546,9 +546,9 @@ impl Downloads {
                         None
                     };
                     self.status = if self.variants.is_empty() {
-                        crate::tf!("Файлов: {}", "Files: {}", self.files.len())
+                        crate::tf!("Файлов: {}", "Files: {}", "Archivos: {}", self.files.len())
                     } else {
-                        crate::tf!("Квантов: {}", "Quants: {}", self.variants.len())
+                        crate::tf!("Квантов: {}", "Quants: {}", "Cuantizaciones: {}", self.variants.len())
                     };
                 }
             }
@@ -566,7 +566,7 @@ impl Downloads {
             }
             HubEvent::Preview { rows, file } => {
                 if let Some(rows) = rows {
-                    self.preview.push(crate::tf!("файл: {file}", "file: {file}"));
+                    self.preview.push(crate::tf!("файл: {file}", "file: {file}", "archivo: {file}"));
                     for row in rows.iter().take(3) {
                         let short = serde_json::to_string_pretty(row).unwrap_or_default();
                         self.preview.push(short.chars().take(600).collect());
@@ -575,10 +575,10 @@ impl Downloads {
             }
             HubEvent::Done => {
                 self.status = match action {
-                    Action::Search => crate::tf!("Найдено: {}", "Found: {}", self.results.len()),
-                    Action::Feed => crate::tf!("В ленте: {}", "In feed: {}", self.results.len()),
-                    Action::Profile => crate::tf!("Моделей: {}", "Models: {}", self.results.len()),
-                    Action::Files => crate::tf!("Файлов: {}", "Files: {}", self.files.len()),
+                    Action::Search => crate::tf!("Найдено: {}", "Found: {}", "Encontrados: {}", self.results.len()),
+                    Action::Feed => crate::tf!("В ленте: {}", "In feed: {}", "En el feed: {}", self.results.len()),
+                    Action::Profile => crate::tf!("Моделей: {}", "Models: {}", "Modelos: {}", self.results.len()),
+                    Action::Files => crate::tf!("Файлов: {}", "Files: {}", "Archivos: {}", self.files.len()),
                     Action::Download => tr("Скачано").into(),
                     Action::Preview => tr("Готово").into(),
                     Action::Readme => tr("README загружен").into(),
@@ -729,11 +729,11 @@ impl Downloads {
         ui.horizontal(|ui| {
             ui.label(theme.label(tr("Ищи и скачивай модели и датасеты, выбирай квант")));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                theme::chip(ui, theme, &crate::tf!("{} локальных", "{} local", local.len()));
+                theme::chip(ui, theme, &crate::tf!("{} локальных", "{} local", "{} locales", local.len()));
                 if vram_gb > 0.1 {
-                    theme::chip(ui, theme, &crate::tf!("VRAM {:.0} ГБ", "VRAM {:.0} GB", vram_gb));
+                    theme::chip(ui, theme, &crate::tf!("VRAM {:.0} ГБ", "VRAM {:.0} GB", "VRAM {:.0} GB", vram_gb));
                 }
-                theme::chip(ui, theme, &crate::tf!("RAM {:.1} / {:.0} ГБ", "RAM {:.1} / {:.0} GB", ram_gb, ram_total));
+                theme::chip(ui, theme, &crate::tf!("RAM {:.1} / {:.0} ГБ", "RAM {:.1} / {:.0} GB", "RAM {:.1} / {:.0} GB", ram_gb, ram_total));
                 theme::chip(ui, theme, &format!("CPU {}", cpu));
             });
         });
@@ -795,16 +795,45 @@ impl Downloads {
                     }
                 });
             } else {
-                if let Some(v) = theme::segmented(ui, theme, &["Discover", "On Device"], if self.on_device { "On Device" } else { "Discover" }) {
-                    self.on_device = v == "On Device";
+                let discover = crate::tf!("Discover", "Discover", "Descubrir");
+                let on_device = crate::tf!("On Device", "On Device", "En el dispositivo");
+                let current = if self.on_device {
+                    on_device.as_str()
+                } else {
+                    discover.as_str()
+                };
+                if let Some(v) = theme::segmented(
+                    ui,
+                    theme,
+                    &[discover.as_str(), on_device.as_str()],
+                    current,
+                ) {
+                    self.on_device = v == on_device;
                 }
                 if !self.on_device {
-                    if let Some(k) = theme::segmented(ui, theme, &["model", "dataset"], &self.kind.clone()) {
-                        if k != self.kind {
+                    let model_label = crate::tf!("model", "model", "modelos");
+                    let dataset_label = crate::tf!("dataset", "dataset", "conjuntos");
+                    let current = if self.kind == "dataset" {
+                        dataset_label.as_str()
+                    } else {
+                        model_label.as_str()
+                    };
+                    if let Some(k) = theme::segmented(
+                        ui,
+                        theme,
+                        &[model_label.as_str(), dataset_label.as_str()],
+                        current,
+                    ) {
+                        let new_kind = if k == dataset_label {
+                            "dataset"
+                        } else {
+                            "model"
+                        };
+                        if new_kind != self.kind.as_str() {
                             if self.profile_open {
                                 self.close_profile();
                             }
-                            self.kind = k;
+                            self.kind = new_kind.to_string();
                             self.results.clear();
                             self.sections.clear();
                             self.selected = None;
@@ -1103,7 +1132,7 @@ impl Downloads {
         }
         if !item.quant.is_empty() {
             let meta = if item.file_size > 0 {
-                crate::tf!("{} · {:.1} ГБ", "{} · {:.1} GB", item.quant, item.file_size as f64 / 1e9)
+                crate::tf!("{} · {:.1} ГБ", "{} · {:.1} GB", "{} · {:.1} GB", item.quant, item.file_size as f64 / 1e9)
             } else {
                 item.quant.clone()
             };
@@ -1356,11 +1385,11 @@ impl Downloads {
     fn fmt_weight(size: u64) -> String {
         let gb = size as f64 / 1e9;
         if gb >= 100.0 {
-            crate::tf!("{gb:.0} ГБ", "{gb:.0} GB")
+            crate::tf!("{gb:.0} ГБ", "{gb:.0} GB", "{gb:.0} GB")
         } else if gb >= 10.0 {
-            crate::tf!("{gb:.1} ГБ", "{gb:.1} GB")
+            crate::tf!("{gb:.1} ГБ", "{gb:.1} GB", "{gb:.1} GB")
         } else {
-            crate::tf!("{gb:.2} ГБ", "{gb:.2} GB")
+            crate::tf!("{gb:.2} ГБ", "{gb:.2} GB", "{gb:.2} GB")
         }
     }
 
@@ -1576,7 +1605,7 @@ impl Downloads {
                     }
                 });
                 ui.label(
-                    RichText::new(crate::tf!("{} GGUF-моделей · Σ {} · ♥ {}", "{} GGUF models · Σ {} · ♥ {}",
+                    RichText::new(crate::tf!("{} GGUF-моделей · Σ {} · ♥ {}", "{} GGUF models · Σ {} · ♥ {}", "{} modelos GGUF · Σ {} · ♥ {}",
                         items.len(),
                         Self::short_num(downloads),
                         likes
@@ -1691,10 +1720,10 @@ impl Downloads {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                         if !item_updated.is_empty() {
-                            theme::chip(ui, theme, &crate::tf!("обновлено {}", "updated {}", item_updated));
+                            theme::chip(ui, theme, &crate::tf!("обновлено {}", "updated {}", "actualizado {}", item_updated));
                         }
                         if !item_created.is_empty() {
-                            theme::chip(ui, theme, &crate::tf!("создано {}", "created {}", item_created));
+                            theme::chip(ui, theme, &crate::tf!("создано {}", "created {}", "creado {}", item_created));
                         }
                         theme::chip(ui, theme, &format!("♥ {}", likes));
                         theme::icon_chip(ui, theme, theme::icons::DOWNLOAD, &Self::short_num(downloads));
@@ -1711,7 +1740,7 @@ impl Downloads {
             let current = self
                 .file_sel
                 .and_then(|k| self.files.get(k))
-                .map(|(n, s)| crate::tf!("{}   ·   {:.2} ГБ", "{}   ·   {:.2} GB", n, *s as f64 / 1e9))
+                .map(|(n, s)| crate::tf!("{}   ·   {:.2} ГБ", "{}   ·   {:.2} GB", "{}   ·   {:.2} GB", n, *s as f64 / 1e9))
                 .unwrap_or_else(|| {
                     if self.files.is_empty() {
                         tr("читаю список файлов…").to_string()
@@ -1743,7 +1772,7 @@ impl Downloads {
                                             ui.selectable_value(
                                                 &mut self.file_sel,
                                                 Some(k),
-                                                crate::tf!("{}   ·   {:.2} ГБ", "{}   ·   {:.2} GB", n, s as f64 / 1e9),
+                                                crate::tf!("{}   ·   {:.2} ГБ", "{}   ·   {:.2} GB", "{}   ·   {:.2} GB", n, s as f64 / 1e9),
                                             );
                                         }
                                     });
@@ -1774,7 +1803,7 @@ impl Downloads {
                     let ratio = (*done as f32 / *total as f32).clamp(0.0, 1.0);
                     ui.add_space(6.0);
                     theme::progress(ui, theme, ratio, 8.0);
-                    ui.label(theme.label(crate::tf!("{:.1}%   {:.1} / {:.1} ГБ   {}", "{:.1}%   {:.1} / {:.1} GB   {}",
+                    ui.label(theme.label(crate::tf!("{:.1}%   {:.1} / {:.1} ГБ   {}", "{:.1}%   {:.1} / {:.1} GB   {}", "{:.1}%   {:.1} / {:.1} GB   {}",
                         ratio * 100.0,
                         *done as f64 / 1e9,
                         *total as f64 / 1e9,
@@ -1832,7 +1861,7 @@ impl Downloads {
                         if let Some(act) = &m.active {
                             line.push_str(&format!(" ({act})"));
                         }
-                        line.push_str(&crate::tf!("   · {:.0} МБ", "   · {:.0} MB", m.size_mb));
+                        line.push_str(&crate::tf!("   · {:.0} МБ", "   · {:.0} MB", "   · {:.0} MB", m.size_mb));
                         ui.label(RichText::new(line).size(13.5).color(p.on_surface));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if theme::button(ui, theme, tr("Открыть в чате"), ButtonKind::Tonal, true).clicked() {

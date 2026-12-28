@@ -1,25 +1,35 @@
-//! Минимальная локализация RU/EN: язык — глобальный AtomicU8,
+//! Минимальная локализация RU/EN/ES: язык — глобальный AtomicU8,
 //! tr() оставляет русский текст как есть и подменяет его английским
 //! переводом, если выбран EN. Динамические строки — через crate::tf!.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-static LANG: AtomicU8 = AtomicU8::new(0); // 0 = ru, 1 = en
+static LANG: AtomicU8 = AtomicU8::new(0); // 0 = ru, 1 = en, 2 = es
 
 pub fn set_lang(lang: &str) {
-    let code = if lang.eq_ignore_ascii_case("en") { 1 } else { 0 };
+    let code = if lang.eq_ignore_ascii_case("en") {
+        1
+    } else if lang.eq_ignore_ascii_case("es") {
+        2
+    } else {
+        0
+    };
     LANG.store(code, Ordering::Relaxed);
 }
 
 pub fn lang() -> &'static str {
-    if LANG.load(Ordering::Relaxed) == 1 { "en" } else { "ru" }
+    match LANG.load(Ordering::Relaxed) {
+        1 => "en",
+        2 => "es",
+        _ => "ru",
+    }
 }
 
 pub fn tr(text: &'static str) -> &'static str {
-    if LANG.load(Ordering::Relaxed) == 1 {
-        en(text)
-    } else {
-        text
+    match LANG.load(Ordering::Relaxed) {
+        1 => en(text),
+        2 => crate::i18n_es::es(en(text)),
+        _ => text,
     }
 }
 
@@ -310,6 +320,7 @@ fn en(text: &'static str) -> &'static str {
         "Язык интерфейса" => "Interface language",
         "Яндекс" => "Yandex",
         "авто" => "auto",
+        "Авто" => "Auto",
         "авто: Radmin" => "auto: Radmin",
         "без адаптера" => "without adapter",
         "выбери файл" => "choose a file",
@@ -323,16 +334,19 @@ fn en(text: &'static str) -> &'static str {
         "изменён" => "modified",
         "модель не выбрана" => "no model selected",
         "модель не загрузилась: {:?}" => "model failed to load: {:?}",
+        "модель не загрузилась:" => "model failed to load:",
         "модель: " => "model: ",
         "не нашёл движок (main.py). Укажи --engine <папка с main.py>" => "engine not found (main.py). Specify --engine <folder with main.py>",
         "не проверено" => "not checked",
         "необязательно" => "optional",
         "нет ответа: {:?}" => "no response: {:?}",
+        "нет ответа:" => "no response:",
         "нет флага {k}" => "missing flag {k}",
         "новое" => "new",
         "останавливаю и сохраняю…" => "stopping and saving…",
         "останавливаю…" => "stopping…",
         "ответ: {answer}" => "answer: {answer}",
+        "ответ:" => "answer:",
         "ошибка" => "error",
         "папка с main.py" => "folder with main.py",
         "проверка прервалась" => "check interrupted",
@@ -344,19 +358,20 @@ fn en(text: &'static str) -> &'static str {
         "чекпоинт" => "checkpoint",
         "читаю список файлов…" => "reading file list…",
         "шаг" => "step",
+        "Циклы: общий блок слоёв повторяется 1–4 раза — больше циклов точнее, но медленнее. last_loop держит один KV-кэш на слой (память как при одном цикле)." => "Loops: the shared layer block repeats 1–4 times — more loops are more accurate but slower. last_loop keeps one KV cache per layer (memory like a single loop).",
 
         _ => text,
     }
 }
 
-/// Динамические сообщения: crate::tf!("шагов {}", "steps {}", n)
+/// Динамические сообщения: crate::tf!("шагов {}", "steps {}", "pasos {}", n)
 #[macro_export]
 macro_rules! tf {
-    ($ru:literal, $en:literal $(, $arg:expr)* $(,)?) => {
-        if crate::i18n::lang() == "en" {
-            format!($en $(, $arg)*)
-        } else {
-            format!($ru $(, $arg)*)
+    ($ru:literal, $en:literal, $es:literal $(, $arg:expr)* $(,)?) => {
+        match crate::i18n::lang() {
+            "en" => format!($en $(, $arg)*),
+            "es" => format!($es $(, $arg)*),
+            _ => format!($ru $(, $arg)*),
         }
     };
 }

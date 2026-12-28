@@ -886,3 +886,40 @@ with different prompt sets kept the card at the same x/y, the title read
     offered.
   - The local `Learning on CPU/local-forge.exe` is rebuilt. GitHub release
     assets were not repackaged and the release body was not edited.
+
+---
+
+## 25. Spanish interface (28.12.2026)
+
+- The interface is now **Russian / English / Spanish**. `i18n` stores three
+  language codes, `tr()` falls back Russian → English → Spanish, and the new
+  `i18n_es.rs` module holds the Spanish table.
+- `tf!` now takes a third literal:
+  `crate::tf!("ru {}", "en {}", "es {}", value)`. Every call site carries
+  its Spanish format string, so runtime statuses, errors, counters and
+  progress lines are localized too.
+- Onboarding's language step offers **Spanish interface** and detects Spanish
+  from the Windows UI language (`GetUserDefaultUILanguage` primary language
+  `0x000A`; `LC_ALL`/`LC_MESSAGES`/`LANG` starting with `es` elsewhere).
+  The onboarding chrome itself remains English by design.
+- Settings → **Interface language** has `RU / EN / ES`. The selected language
+  is applied immediately and saved in `settings.json`.
+- Model Hub tabs are localized from the same `tf!` path (`Descubrir`,
+  `En el dispositivo`, `modelos`, `conjuntos`).
+- All 40 ready-made chat prompts have Spanish labels and full instructions.
+  Activity month/weekday names are Spanish, and the built-in NVIDIA guide has
+  `python/docs/nvidia_gpu.es.md` (`Docs` now carries `ru`, `en`, `es`).
+- Files: `src/i18n.rs`, `src/i18n_es.rs` (new), `src/main.rs`,
+  `src/onboarding.rs`, `src/gui.rs`, `src/prompts.rs`, `src/activity.rs`,
+  `src/docs.rs`, `src/settings.rs`, `src/downloads.rs`,
+  `python/docs/nvidia_gpu.es.md`,
+  README/README_BETA/README_SOURCE.
+- Verification:
+  - `cargo test --offline` — 39 passed, 2 ignored (including a Spanish map
+    translation/fallback test).
+  - Spanish main screen, prompt chips, Settings (ES selected), Model Hub
+    tabs, Training and the NVIDIA guide were checked with `lang: "es"`.
+  - Onboarding language step was checked with the new third option; the
+    card fits at the standard window size.
+  - The local `Learning on CPU/local-forge.exe` is rebuilt. GitHub release
+    assets were not repackaged and the release body was not edited.

@@ -135,13 +135,13 @@ impl Activity {
                     ui.set_width(total_w);
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(crate::tf!("Активность", "Activity"))
+                            RichText::new(crate::tf!("Активность", "Activity", "Actividad"))
                                 .font(theme::title_font(14.0))
                                 .color(p.on_surface),
                         );
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new(crate::tf!("за 12 месяцев", "last 12 months"))
+                            RichText::new(crate::tf!("за 12 месяцев", "last 12 months", "últimos 12 meses"))
                                 .size(11.0)
                                 .color(p.on_surface_variant),
                         );
@@ -406,11 +406,11 @@ fn level_color(level: usize, p: &Palette) -> Color32 {
 
 fn training_text(stat: Option<&DayStat>) -> String {
     let Some(stat) = stat else {
-        return crate::tf!("Обучение: —", "Training: —").to_string();
+        return crate::tf!("Обучение: —", "Training: —", "Entrenamiento: —").to_string();
     };
     let total = stat.train_total();
     if total <= 0.0 {
-        return crate::tf!("Обучение: —", "Training: —").to_string();
+        return crate::tf!("Обучение: —", "Training: —", "Entrenamiento: —").to_string();
     }
     // CPU и GPU показываем всегда, даже нулями: так видно, где именно шло
     // обучение в этот день.
@@ -423,7 +423,7 @@ fn training_text(stat: Option<&DayStat>) -> String {
     }
     crate::tf!(
         "Обучение: {} мин ({})",
-        "Training: {} min ({})",
+        "Training: {} min ({})", "Entrenamiento: {} min ({})",
         fmt_minutes(total),
         parts.join(" · ")
     )
@@ -431,13 +431,13 @@ fn training_text(stat: Option<&DayStat>) -> String {
 
 fn tokens_text(stat: Option<&DayStat>) -> String {
     let Some(stat) = stat else {
-        return crate::tf!("Токены: —", "Tokens: —").to_string();
+        return crate::tf!("Токены: —", "Tokens: —", "Tokens: —").to_string();
     };
     let total = stat.tokens_total();
     if total == 0 {
-        return crate::tf!("Токены: —", "Tokens: —").to_string();
+        return crate::tf!("Токены: —", "Tokens: —", "Tokens: —").to_string();
     }
-    let mut out = crate::tf!("Токены: {}", "Tokens: {}", fmt_count(total));
+    let mut out = crate::tf!("Токены: {}", "Tokens: {}", "Tokens: {}", fmt_count(total));
     let mut items: Vec<(&String, u64)> = stat
         .tokens
         .iter()
@@ -472,14 +472,26 @@ fn month_short(month: u32) -> &'static str {
     const EN: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
-    let arr = if crate::i18n::lang() == "en" { &EN } else { &RU };
+    const ES: [&str; 12] = [
+        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+    ];
+    let arr = match crate::i18n::lang() {
+        "en" => &EN,
+        "es" => &ES,
+        _ => &RU,
+    };
     arr[(month as usize).saturating_sub(1).min(11)]
 }
 
 fn weekday_short(mon0: u32) -> &'static str {
     const RU: [&str; 7] = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
     const EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    let arr = if crate::i18n::lang() == "en" { &EN } else { &RU };
+    const ES: [&str; 7] = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+    let arr = match crate::i18n::lang() {
+        "en" => &EN,
+        "es" => &ES,
+        _ => &RU,
+    };
     arr[(mon0 as usize).min(6)]
 }
 
