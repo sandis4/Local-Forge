@@ -23,6 +23,8 @@ mod loaded;
 mod memory;
 mod mods;
 mod models;
+mod model_sources;
+mod onboarding;
 mod parse;
 mod prompts;
 mod runner;
@@ -230,7 +232,7 @@ struct RunArgs {
     tab: String,
 
     /// Тема оформления (по умолчанию — сохранённая в настройках)
-    #[arg(long, value_parser = ["light", "dark"])]
+    #[arg(long, value_parser = ["light", "dark", "oled"])]
     theme: Option<String>,
 
     /// Дополнительные аргументы main.py — передаются как есть (после --)

@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct AppSettings {
     pub dark: bool,
+    /// true-black dark palette for OLED displays.
+    pub oled: bool,
     /// ru | en — язык интерфейса (см. i18n.rs).
     pub lang: String,
     /// "#rrggbb" или "system" — брать системный акцент.
@@ -54,12 +56,22 @@ pub struct AppSettings {
     /// Пусто — определить автоматически.
     pub python: String,
     pub engine: String,
+    /// Дополнительные папки моделей (LM Studio, Ollama, …).
+    pub extra_model_dirs: Vec<String>,
+    /// Первый запуск: показываем welcome-онбординг.
+    #[serde(default = "welcome_default")]
+    pub welcome_done: bool,
+}
+
+fn welcome_default() -> bool {
+    true
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
             dark: false,
+            oled: false,
             lang: "ru".into(),
             seed: "system".into(),
             chat_threads: 8,
@@ -88,6 +100,8 @@ impl Default for AppSettings {
             train_preset: "work".into(),
             python: String::new(),
             engine: String::new(),
+            extra_model_dirs: Vec::new(),
+            welcome_done: false,
         }
     }
 }
@@ -106,10 +120,22 @@ pub fn load() -> AppSettings {
     let Some(p) = path() else {
         return AppSettings::default();
     };
-    let Ok(text) = std::fs::read_to_string(p) else {
+    if !p.exists() {
         return AppSettings::default();
-    };
-    serde_json::from_str(&text).unwrap_or_default()
+    }
+    // Файл есть — значит, пользователь уже запускал программу. Даже если
+    // он повреждён или начинается с BOM, не показываем онбординг заново.
+    let text = std::fs::read_to_string(p).unwrap_or_default();
+    parse_settings(&text)
+}
+
+fn parse_settings(text: &str) -> AppSettings {
+    let clean = text.trim_start_matches('\u{feff}');
+    serde_json::from_str(clean).unwrap_or_else(|_| {
+        let mut s = AppSettings::default();
+        s.welcome_done = true;
+        s
+    })
 }
 
 pub fn save(s: &AppSettings) {
@@ -142,4 +168,31 @@ pub fn resolve_seed(text: &str) -> [u8; 3] {
         return crate::sysinfo::accent_color().unwrap_or(crate::color::DEFAULT_SEED);
     }
     parse_seed(text).unwrap_or(crate::color::DEFAULT_SEED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fresh_settings_need_welcome() {
+        assert!(!AppSettings::default().welcome_done);
+    }
+
+    #[test]
+    fn old_settings_are_already_welcomed() {
+        let s: AppSettings = serde_json::from_str(r#"{"lang":"en","dark":true}"#).unwrap();
+        assert!(s.welcome_done);
+        assert!(!s.oled);
+        assert!(s.extra_model_dirs.is_empty());
+    }
+
+    #[test]
+    fn bom_and_broken_settings_are_not_first_run() {
+        let good = parse_settings("\u{feff}{\"lang\":\"en\"}");
+        assert_eq!(good.lang, "en");
+        assert!(good.welcome_done);
+        let broken = parse_settings("not json");
+        assert!(broken.welcome_done);
+    }
 }

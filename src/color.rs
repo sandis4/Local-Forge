@@ -173,6 +173,23 @@ pub fn scheme(seed: [u8; 3], dark: bool) -> Palette {
     }
 }
 
+/// Тёмная схема для OLED: основные поверхности — настоящий чёрный, а
+/// контейнеры остаются чуть тонированными, чтобы карточки не сливались.
+pub fn scheme_oled(seed: [u8; 3]) -> Palette {
+    let mut p = scheme(seed, true);
+    let primary = seed_lch(seed);
+    let neutral = Lch { hue: primary.hue, chroma: 4.0 };
+    p.surface = Color32::BLACK;
+    p.surface_dim = Color32::BLACK;
+    p.surface_container_lowest = Color32::BLACK;
+    p.surface_container_low = tone(neutral, 3.0, 4.0);
+    p.surface_container = tone(neutral, 5.0, 4.0);
+    p.surface_container_high = tone(neutral, 8.0, 4.0);
+    p.surface_container_highest = tone(neutral, 12.0, 4.0);
+    p.surface_bright = tone(neutral, 16.0, 4.0);
+    p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,6 +210,11 @@ mod tests {
         assert_ne!(dark.tertiary, dark.primary);
         assert!(lum(light.surface_bright) > lum(light.surface_dim));
         assert!(lum(dark.surface_bright) > lum(dark.surface_dim));
+        let oled = scheme_oled(DEFAULT_SEED);
+        assert_eq!(oled.surface, Color32::BLACK);
+        assert_eq!(oled.surface_dim, Color32::BLACK);
+        assert!(lum(oled.surface) < lum(oled.on_surface));
+        assert!(lum(oled.surface_container_high) > lum(oled.surface));
         // inverse-роли развернуты относительно basic-ролей
         assert!(lum(light.inverse_surface) < lum(light.surface));
     }

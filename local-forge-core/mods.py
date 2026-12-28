@@ -22,7 +22,7 @@ from pathlib import Path
 import activity
 
 PROTOCOL_VERSION = "2025-06-18"
-CLIENT_INFO = {"name": "Local Forge", "version": "0.3.0-beta.1"}
+CLIENT_INFO = {"name": "Local Forge", "version": "0.3.0-beta.2"}
 MODS_DIR_NAME = "mods"
 DEFAULT_CALL_TIMEOUT = 120.0
 CODE_SUFFIXES = {

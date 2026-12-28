@@ -3,7 +3,7 @@
 
 use crate::i18n::tr;
 use std::collections::{HashMap, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use eframe::egui::{self, RichText, Rounding, ScrollArea};
@@ -23,6 +23,8 @@ pub struct Msg {
 #[derive(Clone)]
 pub struct ModelEntry {
     pub path: String,
+    /// Что показывать в списке моделей (обычно path; для чужих папок — короткий путь).
+    pub label: String,
     pub size_mb: f64,
     /// Полное число параметров из весов (GGUF-заголовок / safetensors).
     pub total: Option<u64>,
@@ -54,7 +56,7 @@ fn engine_label(id: &str) -> &'static str {
 }
 
 fn entry_label(m: &ModelEntry) -> String {
-    let mut line = m.path.clone();
+    let mut line = m.label.clone();
     if let Some(total) = m.total {
         line.push_str(&format!("   · {}", models::fmt_params(total)));
     }
@@ -160,6 +162,7 @@ pub struct Chat {
     pub web_note: String,
     show_adv: bool,
     workspace: String,
+    extra_model_dirs: Vec<PathBuf>,
     activity: crate::activity::Activity,
     /// Четыре случайные кнопки-подсказки; пересобираются в новом чате.
     prompt_ideas: Vec<&'static crate::prompts::PromptIdea>,
@@ -187,6 +190,18 @@ fn split_shard(name: &str) -> Option<(String, u32, u32)> {
     Some((base.to_string(), part, total))
 }
 
+/// Короткое имя модели для статистики/API из её label.
+fn display_name_from_label(label: &str) -> String {
+    let file = label
+        .rsplit(|c| c == '/' || c == '\\')
+        .next()
+        .unwrap_or(label);
+    if let Some((base, _, _)) = split_shard(file) {
+        return base;
+    }
+    file.strip_suffix(".gguf").unwrap_or(file).to_string()
+}
+
 fn rank(m: &ModelEntry) -> u8 {
     let u = m.path.to_uppercase();
     if !u.ends_with(".GGUF") {
@@ -205,7 +220,7 @@ fn rank(m: &ModelEntry) -> u8 {
 }
 
 /// HF-модели из `models/` + GGUF из `models_gguf/`, отсортированные (rank, path).
-fn scan_models(ws: &Path) -> Vec<ModelEntry> {
+fn scan_models(ws: &Path, extra: &[PathBuf]) -> Vec<ModelEntry> {
     let mut models: Vec<ModelEntry> = Vec::new();
     if let Ok(dirs) = std::fs::read_dir(ws.join("models")) {
         for d in dirs.flatten() {
@@ -214,6 +229,7 @@ fn scan_models(ws: &Path) -> Vec<ModelEntry> {
                 let name = d.file_name().to_string_lossy().to_string();
                 models.push(ModelEntry {
                     path: format!("models/{name}"),
+                    label: format!("models/{name}"),
                     size_mb: dir_size_mb(&p),
                     total: None,
                     active: active_hint(&name),
@@ -223,6 +239,21 @@ fn scan_models(ws: &Path) -> Vec<ModelEntry> {
     }
     models.extend(scan_splits(ws));
     models.sort_by_key(|m| (rank(m), m.path.clone()));
+    let mut extra_models: Vec<ModelEntry> = Vec::new();
+    for model in crate::model_sources::scan_extra_dirs(extra) {
+        let label = model.label;
+        extra_models.push(ModelEntry {
+            path: model.path.to_string_lossy().to_string(),
+            label: label.clone(),
+            size_mb: model.size_mb,
+            total: None,
+            active: active_hint(&label),
+        });
+    }
+    extra_models.sort_by_key(|m| (rank(m), m.label.to_lowercase()));
+    // Сначала свои модели из workspace, затем подключённые папки: так
+    // модель по умолчанию не меняется после первого онбординга.
+    models.extend(extra_models);
     models
 }
 
@@ -251,8 +282,10 @@ fn scan_splits(ws: &Path) -> Vec<ModelEntry> {
                 e.1 = name.clone();
             }
         } else {
+            let path = format!("models_gguf/{name}");
             models.push(ModelEntry {
-                path: format!("models_gguf/{name}"),
+                path: path.clone(),
+                label: path,
                 size_mb: size,
                 total: None,
                 active: active_hint(&name),
@@ -264,7 +297,8 @@ fn scan_splits(ws: &Path) -> Vec<ModelEntry> {
             continue;
         }
         models.push(ModelEntry {
-            path,
+            path: path.clone(),
+            label: path,
             size_mb: size,
             total: None,
             active: active_hint(&name),
@@ -297,8 +331,8 @@ fn scan_adapters(ws: &Path) -> Vec<String> {
 
 /// Модели, draft-модели DFlash и адаптеры. Draft-файлы не должны
 /// попадать в список основных моделей — иначе их можно «загрузить» как чат.
-fn scan_workspace(ws: &Path) -> (Vec<ModelEntry>, Vec<String>, Vec<String>) {
-    let all = scan_models(ws);
+fn scan_workspace(ws: &Path, extra: &[PathBuf]) -> (Vec<ModelEntry>, Vec<String>, Vec<String>) {
+    let all = scan_models(ws, extra);
     let mut models = Vec::with_capacity(all.len());
     let mut drafts = Vec::new();
     for m in all {
@@ -452,6 +486,7 @@ impl Chat {
             web_note: String::new(),
             show_adv: false,
             workspace: ws.display().to_string(),
+            extra_model_dirs: Vec::new(),
             activity: crate::activity::Activity::new(),
             prompt_ideas: crate::prompts::sample(4),
             empty_scroll_key: 0,
@@ -471,10 +506,26 @@ impl Chat {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let ws = ws.to_path_buf();
+        let extra = self.extra_model_dirs.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(scan_workspace(&ws));
+            let _ = tx.send(scan_workspace(&ws, &extra));
         });
         self.scan_rx = Some(rx);
+    }
+
+    /// Перезапустить скан моделей (например, после смены источника).
+    pub fn restart_scan(&mut self, ws: &Path) {
+        self.scan_rx = None;
+        self.rescan(ws);
+    }
+
+    /// Подключить/отключить дополнительные папки моделей.
+    pub fn set_extra_model_dirs(&mut self, dirs: Vec<PathBuf>, ws: &Path) {
+        if self.extra_model_dirs == dirs {
+            return;
+        }
+        self.extra_model_dirs = dirs;
+        self.restart_scan(ws);
     }
 
     /// true — скан завершился, список обновился.
@@ -595,6 +646,7 @@ impl Chat {
         let payload = json!({
             "cmd": "load",
             "model": self.model,
+            "display": self.model_display_name(),
             "adapter": self.adapter,
             "threads": threads,
             "ctx": ctx,
@@ -943,7 +995,7 @@ impl Chat {
         let current = models
             .iter()
             .find(|m| m.path == self.model)
-            .map(|m| m.path.rsplit('/').next().unwrap_or(&m.path).to_string())
+            .map(|m| m.label.rsplit('/').next().unwrap_or(&m.label).to_string())
             .unwrap_or_else(|| tr("Выбери модель").into());
         ui.scope(|ui| {
             // «Выбери модель» — плоский текст, без серой плашки
@@ -959,13 +1011,18 @@ impl Chat {
                 if models.is_empty() {
                     ui.label(theme.label(tr("Пока пусто — скачай модель в хабе.")));
                 }
-                for m in &models {
-                    let line = entry_label(m);
-                    if ui.selectable_label(self.model == m.path, line).clicked() {
-                        self.select_model(m.path.clone());
-                        ui.close_menu();
-                    }
-                }
+                ScrollArea::vertical()
+                    .id_salt("chat_model_list")
+                    .max_height((models.len() as f32 * 26.0).clamp(56.0, 420.0))
+                    .show(ui, |ui| {
+                        for m in &models {
+                            let line = entry_label(m);
+                            if ui.selectable_label(self.model == m.path, line).clicked() {
+                                self.select_model(m.path.clone());
+                                ui.close_menu();
+                            }
+                        }
+                    });
                 ui.separator();
                 if ui.button(tr("Хаб моделей…")).clicked() {
                     action = Some(ChatAction::OpenHub);
@@ -1119,7 +1176,11 @@ impl Chat {
         let model_text = if self.model.is_empty() {
             tr("Модель не выбрана").to_string()
         } else {
-            self.model.clone()
+            self.models
+                .iter()
+                .find(|m| m.path == self.model)
+                .map(|m| m.label.clone())
+                .unwrap_or_else(|| self.model.clone())
         };
         let mut suggestion: Option<&'static str> = None;
         ui.horizontal_top(|ui| {
@@ -1459,6 +1520,14 @@ intelligence."
         } else {
             std::path::Path::new(&self.workspace).join(path)
         }
+    }
+
+    fn model_display_name(&self) -> String {
+        self.models
+            .iter()
+            .find(|m| m.path == self.model)
+            .map(|m| display_name_from_label(&m.label))
+            .unwrap_or_else(|| display_name_from_label(&self.model))
     }
 
     /// Модель — Dory 2.0 (looped-архитектура): показываем настройку циклов.
@@ -1948,7 +2017,7 @@ mod tests {
         std::fs::create_dir_all(&gg).unwrap();
         std::fs::write(gg.join("m-Q4-00001-of-00002.gguf"), b"aa").unwrap();
         std::fs::write(gg.join("m-Q4-00002-of-00002.gguf"), b"bbbb").unwrap();
-        let (models, _, _) = scan_workspace(&dir);
+        let (models, _, _) = scan_workspace(&dir, &[]);
         let found: Vec<_> = models.iter().filter(|m| m.path.ends_with(".gguf")).collect();
         assert_eq!(found.len(), 1);
         assert!(found[0].path.ends_with("00001-of-00002.gguf"));

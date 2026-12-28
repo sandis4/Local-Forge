@@ -319,6 +319,7 @@ pub struct GuiApp {
     splash_alpha: f32,
     splash_fading: bool,
     theme_dark: bool,
+    theme_oled: bool,
     seed: [u8; 3],
     settings: crate::settings::AppSettings,
     theme_anim: Option<(crate::theme::Palette, f32)>,
@@ -342,6 +343,7 @@ pub struct GuiApp {
     docs_selected: usize,
     loaded_models: LoadedModels,
     mods_note: Option<String>,
+    welcome: Option<crate::onboarding::Onboarding>,
 }
 
 const BOOL_FLAGS: &[&str] = &[
@@ -592,6 +594,7 @@ impl GuiApp {
             splash_alpha: 1.0,
             splash_fading: false,
             theme_dark: false,
+            theme_oled: false,
             seed: crate::color::DEFAULT_SEED,
             settings: crate::settings::AppSettings::default(),
             theme_anim: None,
@@ -615,6 +618,7 @@ impl GuiApp {
             docs_selected: 0,
             loaded_models: LoadedModels::default(),
             mods_note: None,
+            welcome: None,
         };
         // Никакого Python при старте: окно появляется сразу.
         // Проверка ресурсов запускается из run() после загрузки настроек.
@@ -646,6 +650,9 @@ impl GuiApp {
     }
 
     fn tab_title(&self) -> &'static str {
+        if self.welcome.is_some() {
+            return "Welcome";
+        }
         tab_label(self.tab)
     }
 
@@ -767,6 +774,52 @@ impl GuiApp {
             });
     }
 
+    /// Экран первого запуска. Онбординг сам решает, когда вернуть Theme/Finish.
+    fn draw_welcome(&mut self, ctx: &egui::Context) {
+        let p = self.theme.pal;
+        let theme = self.theme;
+        let action = egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .inner_margin(egui::Margin::same(0.0)),
+            )
+            .show(ctx, |ui| match self.welcome.as_mut() {
+                Some(welcome) => welcome.draw(ui, &theme),
+                None => crate::onboarding::Action::None,
+            })
+            .inner;
+        match action {
+            crate::onboarding::Action::None => {}
+            crate::onboarding::Action::Theme { dark, oled } => {
+                let from = self.theme.pal;
+                self.theme_dark = dark;
+                self.theme_oled = dark && oled;
+                self.theme_anim = Some((from, 0.0));
+            }
+            crate::onboarding::Action::Finish {
+                lang,
+                dark,
+                oled,
+                extra_dirs,
+            } => {
+                self.settings.lang = lang.clone();
+                self.settings.dark = dark;
+                self.settings.oled = dark && oled;
+                self.settings.extra_model_dirs = extra_dirs;
+                self.settings.welcome_done = true;
+                crate::i18n::set_lang(&lang);
+                self.theme_dark = dark;
+                self.theme_oled = dark && oled;
+                self.theme = Theme::from_seed_mode(self.seed, dark, self.theme_oled);
+                self.theme_anim = None;
+                self.welcome = None;
+                self.apply_settings();
+                self.persist_settings();
+            }
+        }
+    }
+
     /// Переключатели режимов чата сохраняются сразу, без экрана настроек.
     fn sync_chat_settings(&mut self) {
         let c = &self.chat;
@@ -802,6 +855,7 @@ impl GuiApp {
 
     fn persist_settings(&mut self) {
         self.settings.dark = self.theme_dark;
+        self.settings.oled = self.theme_dark && self.theme_oled;
         crate::settings::save(&self.settings);
     }
 
@@ -827,6 +881,14 @@ impl GuiApp {
         if !self.settings.chat_web_engine.trim().is_empty() {
             self.chat.web_engine = self.settings.chat_web_engine.clone();
         }
+        self.chat.set_extra_model_dirs(
+            self.settings
+                .extra_model_dirs
+                .iter()
+                .map(std::path::PathBuf::from)
+                .collect(),
+            &self.base.ws,
+        );
         if !self.settings.agent_root.trim().is_empty() {
             self.chat.agent_root = self.settings.agent_root.clone();
         }
@@ -841,15 +903,16 @@ impl GuiApp {
         }
     }
 
-    fn set_theme(&mut self, dark: bool) {
+    fn set_theme_mode(&mut self, dark: bool, oled: bool) {
         self.theme_dark = dark;
-        self.theme = Theme::from_seed(self.seed, dark);
+        self.theme_oled = dark && oled;
+        self.theme = Theme::from_seed_mode(self.seed, dark, self.theme_oled);
         self.theme_anim = None;
     }
 
     /// Плавная смена темы: интерполируем палитру, а не переключаем рывком.
     fn tick_theme(&mut self, ctx: &egui::Context) {
-        let target = Theme::from_seed(self.seed, self.theme_dark);
+        let target = Theme::from_seed_mode(self.seed, self.theme_dark, self.theme_oled);
         if let Some((from, t)) = &mut self.theme_anim {
             let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 0.05);
             *t = (*t + dt / 0.32).min(1.0);
@@ -1349,6 +1412,13 @@ impl eframe::App for GuiApp {
 
         draw_resize_edges(ctx);
         self.draw_titlebar(ctx);
+
+        // Первый запуск: онбординг занимает всё окно под заголовком.
+        // Главный интерфейс не рисуем, пока настройка не завершена.
+        if self.welcome.is_some() {
+            self.draw_welcome(ctx);
+            return;
+        }
 
         egui::SidePanel::left("nav")
             .exact_width(264.0)
@@ -1997,12 +2067,30 @@ impl GuiApp {
             ui.label(self.theme.section(tr("Внешний вид")));
             ui.horizontal(|ui| {
                 ui.label(self.theme.label(tr("Тема")));
-                let cur = if self.theme_dark { tr("Тёмная") } else { tr("Светлая") };
-                if let Some(v) = theme::segmented(ui, &self.theme, &[tr("Светлая"), tr("Тёмная")], cur) {
-                    let dark = v == tr("Тёмная");
-                    if dark != self.theme_dark {
+                let cur = if self.theme_oled {
+                    "OLED"
+                } else if self.theme_dark {
+                    tr("Тёмная")
+                } else {
+                    tr("Светлая")
+                };
+                if let Some(v) = theme::segmented(
+                    ui,
+                    &self.theme,
+                    &[tr("Светлая"), tr("Тёмная"), "OLED"],
+                    cur,
+                ) {
+                    let (dark, oled) = if v == "OLED" {
+                        (true, true)
+                    } else if v == tr("Тёмная") {
+                        (true, false)
+                    } else {
+                        (false, false)
+                    };
+                    if dark != self.theme_dark || oled != self.theme_oled {
                         let from = self.theme.pal;
                         self.theme_dark = dark;
+                        self.theme_oled = oled;
                         self.theme_anim = Some((from, 0.0));
                         dirty = true;
                     }
@@ -2283,11 +2371,65 @@ impl GuiApp {
         ui.add_space(10.0);
         self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            ui.label(self.theme.section(tr("Другие папки моделей")));
+            ui.label(self.theme.label(tr(
+                "Модели из LM Studio и Ollama; сканируются вместе с рабочей папкой.",
+            )));
+            if self.settings.extra_model_dirs.is_empty() {
+                ui.label(self.theme.label(tr("Дополнительные папки не подключены.")));
+            } else {
+                let dirs = self.settings.extra_model_dirs.clone();
+                for path in dirs {
+                    ui.horizontal(|ui| {
+                        if theme::button(ui, &self.theme, tr("Убрать"), ButtonKind::Text, true)
+                            .clicked()
+                        {
+                            self.settings.extra_model_dirs.retain(|x| x != &path);
+                            dirty = true;
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&path)
+                                    .font(egui::FontId::monospace(11.5))
+                                    .color(p.on_surface_variant),
+                            )
+                            .wrap(),
+                        );
+                    });
+                }
+            }
+            ui.add_space(4.0);
+            if theme::button(
+                ui,
+                &self.theme,
+                tr("Найти LM Studio / Ollama"),
+                ButtonKind::Tonal,
+                true,
+            )
+            .clicked()
+            {
+                for source in crate::model_sources::detect_sources() {
+                    let path = source.path.to_string_lossy().to_string();
+                    if !self.settings.extra_model_dirs.iter().any(|x| x == &path) {
+                        self.settings.extra_model_dirs.push(path);
+                        dirty = true;
+                    }
+                }
+            }
+        });
+
+        ui.add_space(10.0);
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
             if theme::button(ui, &self.theme, tr("Сбросить настройки"), ButtonKind::Tonal, true).clicked() {
+                let welcome_done = self.settings.welcome_done;
                 self.settings = crate::settings::AppSettings::default();
+                // Сброс настроек не делает пользователя «первым запуском».
+                self.settings.welcome_done = welcome_done;
                 self.theme_dark = false;
+                self.theme_oled = false;
                 self.seed = crate::settings::resolve_seed("system");
-                self.theme = Theme::from_seed(self.seed, false);
+                self.theme = Theme::from_seed_mode(self.seed, false, false);
                 self.theme_anim = None;
                 self.apply_settings();
                 self.persist_settings();
@@ -3432,14 +3574,16 @@ pub fn run(base: Launch, autostart: bool, start_tab: &str, theme_name: Option<&s
     crate::i18n::set_lang(&st.lang);
     // Material You: seed по умолчанию — системный акцент.
     let seed = crate::settings::resolve_seed(&st.seed);
-    let (dark, explicit) = match theme_name {
-        Some("dark") => (true, true),
-        Some("light") => (false, true),
-        _ => (st.dark, false),
+    let (dark, oled, explicit) = match theme_name {
+        Some("dark") => (true, false, true),
+        Some("oled") => (true, true, true),
+        Some("light") => (false, false, true),
+        _ => (st.dark, st.dark && st.oled, false),
     };
     let mut st = st;
     if explicit {
         st.dark = dark;
+        st.oled = dark && oled;
         crate::settings::save(&st);
     }
     let options = eframe::NativeOptions {
@@ -3459,8 +3603,14 @@ pub fn run(base: Launch, autostart: bool, start_tab: &str, theme_name: Option<&s
             app.seed = seed;
             app.settings = st;
             app.theme_dark = dark;
-            app.set_theme(dark);
+            app.set_theme_mode(dark, oled);
             app.apply_settings();
+            if !app.settings.welcome_done {
+                app.welcome = Some(crate::onboarding::Onboarding::new(dark, oled));
+                app.splash_alpha = 0.0;
+                app.splash_fading = false;
+                app.initializing = false;
+            }
             app.start_setup_check(false);
             app.theme.apply(&cc.egui_ctx);
             app.tab = match start_tab {

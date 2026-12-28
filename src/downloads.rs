@@ -1825,7 +1825,7 @@ impl Downloads {
                 }
                 for m in local {
                     ui.horizontal(|ui| {
-                        let mut line = m.path.clone();
+                        let mut line = m.label.clone();
                         if let Some(total) = m.total {
                             line.push_str(&format!("   · {}", crate::models::fmt_params(total)));
                         }

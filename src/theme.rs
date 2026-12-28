@@ -182,9 +182,18 @@ impl Theme {
 
     /// Material You: схема целиком выводится из одного seed-цвета.
     pub fn from_seed(seed: [u8; 3], dark: bool) -> Self {
+        Self::from_seed_mode(seed, dark, false)
+    }
+
+    /// Как `from_seed`, но с отдельным true-black вариантом для OLED.
+    pub fn from_seed_mode(seed: [u8; 3], dark: bool, oled: bool) -> Self {
         Self {
             dark,
-            pal: crate::color::scheme(seed, dark),
+            pal: if dark && oled {
+                crate::color::scheme_oled(seed)
+            } else {
+                crate::color::scheme(seed, dark)
+            },
         }
     }
 

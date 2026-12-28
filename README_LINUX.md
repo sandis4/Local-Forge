@@ -7,7 +7,7 @@
 - For building: Rust stable, `pkg-config`, `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libxi-dev`, `libgl1-mesa-dev`
 
 ## Quick start (ready archive)
-1. Unpack `local-forge-0.3.0-beta.1-linux-x64.tar.gz`.
+1. Unpack `local-forge-0.3.0-beta.2-linux-x64.tar.gz`.
 2. `./setup.sh` — creates `.venv` and installs the CPU dependencies.
 3. `./local-forge`
 4. Models are downloaded from the **Hub** tab; they are not included in the archive.

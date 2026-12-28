@@ -1,8 +1,8 @@
-# Local Forge 0.3.0-beta.1 — change journal
+# Local Forge 0.3.0-beta.2 — change journal
 
 This records everything added to the project after the 0.2.0-beta.1 public
 beta. Format: what was added, why, how to enable it, and what its limits are.
-The journal covers the current 0.3.0-beta.1 development branch; 0.2.0-beta.3
+The journal covers the current 0.3.0-beta.2 development branch; 0.3.0-beta.1
 changes remain below as history.
 
 Start date: 2026-11-28.
@@ -785,3 +785,68 @@ Verified in the debug UI: two maximized screenshots before/after New chat
 with different prompt sets kept the card at the same x/y, the title read
 “Активность за 12 месяцев”, and the composer stayed visible. `cargo test`:
 33 passed, 2 ignored.
+
+---
+
+## 23. First-run onboarding, OLED, and model folders from other apps (28.12.2026)
+
+### First launch only
+- A new `welcome_done` setting is false only for a fresh install. Existing
+  `settings.json` files without the field are treated as already welcomed;
+  a file with a BOM or broken JSON is also treated as an existing installation.
+  Resetting settings keeps `welcome_done` true, so onboarding does not return.
+- The version is bumped to `0.3.0-beta.2`; the onboarding wordmark shows the
+  human-readable `0.3-Beta.2` (derived from `CARGO_PKG_VERSION`).
+
+### Intro and setup
+- Minimal M3 eyes open, look left/right, merge into one oval and stretch into
+  a pill containing **Local Forge**; the version appears below. The intro can
+  be skipped, and waits on a **Continue** button after the animation.
+- Setup step 1: the language is detected from the Windows UI language
+  (`GetUserDefaultUILanguage`; `LC_ALL`/`LC_MESSAGES`/`LANG` on other systems)
+  and preselected. The step, its labels and all onboarding buttons are English;
+  the selected language is applied when setup finishes.
+- Setup step 2: **Light**, **Dark**, and **OLED**. OLED uses true-black
+  `surface`/`surface_dim`/lowest containers, with slightly tinted tonal
+  containers so cards remain visible. The same choice is in Settings and via
+  `--theme oled`.
+- Setup step 3 appears only when LM Studio or Ollama has models. It shows the
+  detected app folders, their model counts and a per-source **Use** switch.
+  Nothing is copied; selected folders are stored in `extra_model_dirs`.
+  The step is skipped automatically when no models are found.
+
+### Model folders from other apps
+- LM Studio is detected through `~/.lmstudio/settings.json` (`downloadsFolder`)
+  with standard-path fallbacks; GGUF files are scanned recursively, split
+  shards are grouped, and `mmproj`/projector/imatrix files are skipped.
+- Ollama is detected through `OLLAMA_MODELS` or `~/.ollama/models`. Manifests
+  are read to map `model:tag` names to `blobs/sha256-*` GGUF files, so models
+  do not need to be duplicated.
+- `Chat` merges extra folders into the model list, keeps workspace models first,
+  and displays friendly labels. The model menu is capped and scrollable.
+  A Settings card lists the connected folders, removes them, and re-detects
+  LM Studio/Ollama.
+- The engine accepts extensionless GGUF files by checking the `GGUF` magic
+  header; the GUI sends a display name for token statistics. This also covers
+  the Local Forge Core engine copy.
+
+### Files
+- `src/onboarding.rs` (new) — intro animation, language/theme/folder steps.
+- `src/model_sources.rs` (new) — LM Studio/Ollama detection and extra-folder scan.
+- `src/chat.rs` — extra folders, model labels, scrollable model menu, display name.
+- `src/settings.rs` — welcome flag, OLED flag, extra folders, safe loading.
+- `src/color.rs`, `src/theme.rs` — OLED palette and theme constructor.
+- `src/gui.rs`, `src/i18n.rs`, `src/main.rs` — onboarding integration, Settings
+  card, `--theme oled`, and mode selection.
+- `python/chat_engine.py` (and the core copy) — extensionless GGUF + display name.
+
+### Verification
+- `cargo test --offline` — all non-ignored tests pass (2 ignored).
+- UI walk-through on a fresh APPDATA: intro, language detection and English/
+  Russian selection, Light/Dark/OLED, LM Studio (6 models) and Ollama
+  (13 models) detection, Finish, Russian and English main UI, OLED main UI.
+- Existing settings (including a BOM-prefixed file) skip onboarding. A Settings
+  re-check lists both folders and their remove buttons. The model menu contains
+  LM Studio and Ollama models, and Ollama blobs are recognized by the engine.
+- The local `Learning on CPU/local-forge.exe` is rebuilt. GitHub release assets
+  were not repackaged and the release body was not edited.

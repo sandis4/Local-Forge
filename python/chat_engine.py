@@ -396,6 +396,9 @@ def detect_radmin_ip():
 def model_display_name(backend):
     # У TransformersBackend после загрузки .model — это сам объект модели,
     # поэтому сначала берём model_path (у GGUF его нет — там .model = путь).
+    custom = str(getattr(backend, "display_name", "") or "").strip()
+    if custom:
+        return custom
     path = (getattr(backend, "model_path", None)
             or getattr(backend, "model", None)
             or "")
@@ -404,6 +407,22 @@ def model_display_name(backend):
         base = base[:-5]
     base = re.sub(r"-\d{5}-of-\d{5}$", "", base)
     return base or "model"
+
+
+def is_gguf_model(path):
+    """GGUF-модель: по расширению или по magic-заголовку.
+
+    Ollama хранит GGUF-блобы без расширения `.gguf`, поэтому одного
+    расширения недостаточно.
+    """
+    text = str(path)
+    if text.lower().endswith(".gguf"):
+        return True
+    try:
+        with open(text, "rb") as f:
+            return f.read(4) == b"GGUF"
+    except Exception:
+        return False
 
 
 def _record_tokens(backend, tokens):
@@ -1316,6 +1335,7 @@ class GgufBackend:
     def __init__(self, model, threads, ctx, kv_type="f16", moe_lazy=False, device="auto",
                  dflash=False, dflash_path="", dory_loops=0, dory_kv_mode=""):
         self.model = model
+        self.display_name = ""
         self.threads = max(1, min(int(threads), physical_cores()))
         self.ctx = ctx
         self.kv_type = kv_type
@@ -1922,6 +1942,7 @@ class GgufBackend:
 class TransformersBackend:
     def __init__(self, model, adapter, threads, moe_lazy=False, device="auto"):
         self.model_path = model
+        self.display_name = ""
         self.adapter = adapter
         self.threads = max(1, min(int(threads), physical_cores()))
         self.moe_lazy = bool(moe_lazy)
@@ -2199,12 +2220,13 @@ def main():
             dflash_path = str(req.get("dflash_path") or "")
             dory_loops = int(req.get("dory_loops") or 0)
             dory_kv_mode = str(req.get("dory_kv_mode") or "")
+            display = str(req.get("display") or "").strip()
             _log("LOAD model=%r adapter=%r threads=%r ctx=%r moe=%r device=%r dflash=%r"
                  % (model, adapter, threads, ctx, moe_lazy, device, dflash))
             try:
                 kv_type = req.get("kv_type") or "f16"
                 with backend_lock:
-                    if model.lower().endswith(".gguf"):
+                    if is_gguf_model(model):
                         backend = GgufBackend(model, threads, ctx, kv_type, moe_lazy, device,
                                               dflash=dflash, dflash_path=dflash_path,
                                               dory_loops=dory_loops, dory_kv_mode=dory_kv_mode)
@@ -2212,6 +2234,8 @@ def main():
                     else:
                         backend = TransformersBackend(model, adapter, threads, moe_lazy, device)
                         backend_kind = "transformers"
+                    if display:
+                        backend.display_name = display
                     info = backend.start()
                 emit({"ev": "ready", "backend": backend_kind, "info": info})
                 if api_enabled:

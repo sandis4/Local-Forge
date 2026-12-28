@@ -23,8 +23,12 @@ next to the exe (one line with the path to `python.exe`).
 
 On the left is M3-style navigation: the logo, “New chat”, **Chat** (the main
 screen), **Model hub**, **Training**, **Settings**, the “Projects” and
-“Recent” sections, and a user card. Light theme by default, dark via the
-toggle.
+“Recent” sections, and a user card. Light theme by default; **Dark** and
+**OLED** (true black) are available in Settings. On first launch a short
+onboarding introduces the app, confirms the language detected from the system,
+lets you pick the theme and offers model folders already used by LM Studio or
+Ollama. The onboarding text and buttons are English; the selected language is
+applied to the app afterwards. Existing installations skip it.
 
 Python processes (chat engine, llama.cpp, Hugging Face) are started with
 `CREATE_NO_WINDOW`, so no console windows appear. Loading is shown with an
@@ -32,7 +36,10 @@ indicator in the UI.
 
 ### Chat
 
-- Models from `models/` (safetensors) and `models_gguf/` (GGUF). GGUF goes
+- Models from `models/` (safetensors) and `models_gguf/` (GGUF), plus model
+  folders from LM Studio and Ollama added during onboarding or in Settings.
+  GGUF files are scanned in place; LM Studio folders are searched recursively,
+  and Ollama manifests/blobs are read without copying anything. GGUF goes
   through **llama.cpp** (`llama_bin/llama-server.exe`): mmap loading, a KV
   cache across turns, streaming output — the fastest path on CPU. Q4 is
   offered first. If the llama.cpp build supports `-fa`, flash attention is
@@ -261,7 +268,8 @@ RAM and check status. At the bottom are “Check” and “Start training”.
 4. **Done** — a summary, the path to the adapters, “Open folder” and “Try
    again” buttons.
 
-The theme toggles between dark and light with the button in the header.
+The theme is **Light**, **Dark**, or **OLED** (true black); choose it in
+Settings. The first-launch onboarding also offers the same three choices.
 
 ## CPU acceleration: what was borrowed from colibri
 
@@ -364,7 +372,7 @@ local-forge checkpoints --out output_model
 | `--kd`, `--kd-weight`, `--kd-top-k` | distillation: KL over the teacher's top-k probabilities (needs a dataset with a `soft` field) |
 | `--start` | skip the settings screen |
 | `--tab chat\|agent\|train\|download\|settings` | which tab to open |
-| `--theme light\|dark` | colour theme |
+| `--theme light\|dark\|oled` | colour theme |
 | `--plain` | no window: stream output to the terminal |
 | `--tui` | the old terminal dashboard |
 | `--project`, `--engine`, `--python` | working paths and interpreter |
