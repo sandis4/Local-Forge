@@ -7,16 +7,18 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use eframe::egui::{self, RichText, Rounding, ScrollArea};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::models;
 use crate::runner::Runner;
 use crate::theme::{self, ButtonKind, Theme};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Msg {
+    #[serde(default)]
     pub role: String,
+    #[serde(default)]
     pub content: String,
 }
 
@@ -790,6 +792,12 @@ impl Chat {
         self.empty_scroll_key = self.empty_scroll_key.wrapping_add(1);
     }
 
+    /// Открыть сохранённый диалог: история уже содержит только user/assistant.
+    pub fn open_messages(&mut self, messages: Vec<Msg>) {
+        self.new_chat();
+        self.messages = messages;
+    }
+
     /// Выбрать модель без автозапуска: параметры (ctx, потоки, KV) можно
     /// поменять до нажатия «Загрузить модель». Старый движок гасим, чтобы
     /// статус Ready не относился к уже другой модели.
@@ -1366,7 +1374,10 @@ intelligence.", "Inteligencia\nlocal."
                 .inner_margin(egui::Margin::symmetric(16.0, 12.0))
                 .show(ui, |ui| {
                     ui.set_max_width((ui.available_width() * 0.78).max(200.0));
-                    ui.label(RichText::new(text).size(14.5).color(fg));
+                    ui.add(
+                        egui::Label::new(RichText::new(text).size(14.5).color(fg))
+                            .wrap(),
+                    );
                 });
         });
     }

@@ -916,6 +916,50 @@ with different prompt sets kept the card at the same x/y, the title read
 
 ---
 
+## 27. Saved chat history grouped by workspaces (28.12.2026)
+
+- Chat history is now persisted in `%APPDATA%\LocalForge\chats.json`, next to
+  `settings.json`. Each session stores `id`, title, workspace path, model,
+  created/updated timestamps and user/assistant messages. Reasoning and
+  agent/tool messages are intentionally not stored.
+- The session title is the first user message, normalized and clipped to 80
+  characters. The sidebar shows the last-activity time (`сейчас`, `6мин`,
+  `16д`).
+- The sidebar section is now **Рабочие пространства**: each workspace shows
+  its sessions nested underneath, sorted by `updated`. A synthetic **Рабочая
+  область по умолчанию** represents the app workspace; sessions whose stored
+  workspace is no longer present appear under **Разгруппировано**. Removed
+  projects therefore do not delete their chats.
+- Clicking a chat loads its messages. Clicking a workspace activates it and
+  opens its latest chat (or starts a new one). **New chat** saves the current
+  session first. The latest session for the active workspace is restored on
+  startup.
+- Autosave runs at the end of each frame, throttled to one write per second
+  while the model is busy and forced when idle, when switching
+  chat/workspace and on exit. A model switch on an open session does not bump
+  its activity time.
+- The history list is scrollable; drag-to-scroll is disabled so rows receive
+  normal clicks. Sidebar width is 300 px. Long user/assistant messages now
+  wrap inside their bubbles.
+- Files: `src/chat_store.rs` (new), `src/chat.rs`, `src/gui.rs`,
+  `src/i18n.rs`, `src/i18n_es.rs`, `src/main.rs`, `README.md`,
+  `README_BETA.md`, `README_SOURCE.md`.
+- Verification:
+  - `cargo test --offline` — 46 passed, 2 ignored.
+  - A temp APPDATA with sessions under two projects, the default workspace and
+    a removed project produced the workspace tree, default workspace,
+    **Разгруппировано**, timestamps and active highlights.
+  - Clicking a chat loaded its messages; clicking `llama.cpp` loaded its
+    latest chat; `New chat` cleared the active selection.
+  - Loading Forge-1-E2B and sending a prompt created a new session in
+    `chats.json` under the active project with the user and assistant
+    messages; the sidebar showed it immediately.
+  - A long saved message wraps in the bubble instead of being clipped.
+  - The local `Learning on CPU/local-forge.exe` is rebuilt; GitHub release
+    assets were not repackaged.
+
+---
+
 ## 25. Spanish interface (28.12.2026)
 
 - The interface is now **Russian / English / Spanish**. `i18n` stores three

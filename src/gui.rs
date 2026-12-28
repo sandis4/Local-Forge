@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use eframe::egui::{self, RichText, ScrollArea};
 
 use crate::chat::Chat;
+use crate::chat_store::{ChatSession, ChatStore};
 use crate::docs;
 use crate::downloads::Downloads;
 use crate::folders::{FolderPicker, PickerResult};
@@ -329,6 +330,10 @@ pub struct GuiApp {
     cmd_status: String,
     tab: Tab,
     chat: Chat,
+    chats: ChatStore,
+    active_chat: Option<String>,
+    chats_dirty: bool,
+    chat_save_at: std::time::Instant,
     downloads: Downloads,
     phase: Phase,
     runner: Option<Runner>,
@@ -604,6 +609,10 @@ impl GuiApp {
             cmd_status: String::new(),
             tab: Tab::Chat,
             chat,
+            chats: ChatStore::default(),
+            active_chat: None,
+            chats_dirty: false,
+            chat_save_at: std::time::Instant::now(),
             downloads: Downloads::new(),
             phase: Phase::Setup,
             runner: None,
@@ -629,7 +638,11 @@ impl GuiApp {
         if !self.settings.projects.contains(&path) {
             self.settings.projects.push(path.clone());
         }
-        self.set_project(path);
+        if self.chat.is_busy() {
+            self.set_project(path);
+            return;
+        }
+        self.open_workspace(&path);
     }
 
     fn set_project(&mut self, path: String) {
@@ -647,6 +660,139 @@ impl GuiApp {
             self.chat.agent_root.clear();
         }
         self.persist_settings();
+    }
+
+    fn default_workspace(&self) -> String {
+        self.base.ws.display().to_string()
+    }
+
+    fn effective_workspace(&self) -> String {
+        if self.settings.active_project.trim().is_empty() {
+            self.default_workspace()
+        } else {
+            self.settings.active_project.clone()
+        }
+    }
+
+    fn sync_active_chat(&mut self) {
+        let messages = crate::chat_store::stored_messages(&self.chat.messages);
+        if messages.is_empty() {
+            if !self.chat.is_busy() {
+                self.active_chat = None;
+            }
+            return;
+        }
+        let workspace = self
+            .active_chat
+            .as_deref()
+            .and_then(|id| self.chats.find(id))
+            .map(|session| session.workspace.clone())
+            .unwrap_or_else(|| self.effective_workspace());
+        let (id, changed) = self.chats.upsert(
+            self.active_chat.as_deref(),
+            &workspace,
+            &self.chat.model,
+            &messages,
+        );
+        if changed {
+            self.chats_dirty = true;
+        }
+        self.active_chat = Some(id);
+    }
+
+    fn flush_chats(&mut self, force: bool) {
+        if !self.chats_dirty {
+            return;
+        }
+        if force || self.chat_save_at.elapsed() >= std::time::Duration::from_secs(1) {
+            self.chats.save();
+            self.chats_dirty = false;
+            self.chat_save_at = std::time::Instant::now();
+        }
+    }
+
+    fn save_current_chat_now(&mut self) {
+        self.sync_active_chat();
+        self.flush_chats(true);
+    }
+
+    fn restore_last_chat(&mut self) {
+        let workspace = self.effective_workspace();
+        let latest = self
+            .chats
+            .sessions
+            .iter()
+            .filter(|session| same_workspace(&session.workspace, &workspace))
+            .max_by_key(|session| session.updated)
+            .cloned();
+        if let Some(session) = latest {
+            self.active_chat = Some(session.id.clone());
+            self.chat.open_messages(session.messages);
+        }
+    }
+
+    fn apply_workspace(&mut self, workspace: &str) {
+        let default = self.default_workspace();
+        if same_workspace(workspace, &default) {
+            if !self.settings.active_project.trim().is_empty()
+                || !self.settings.agent_root.trim().is_empty()
+                || !self.chat.agent_root.trim().is_empty()
+            {
+                self.settings.active_project.clear();
+                self.settings.agent_root.clear();
+                self.chat.agent_root.clear();
+                self.persist_settings();
+            }
+            return;
+        }
+        if self
+            .settings
+            .projects
+            .iter()
+            .any(|project| same_workspace(project, workspace))
+        {
+            self.set_project(workspace.to_string());
+        }
+    }
+
+    fn load_session(&mut self, session: &ChatSession) {
+        self.active_chat = Some(session.id.clone());
+        self.chat.open_messages(session.messages.clone());
+        self.apply_workspace(&session.workspace);
+        self.tab = Tab::Chat;
+    }
+
+    fn open_chat(&mut self, id: &str) {
+        self.save_current_chat_now();
+        if let Some(session) = self.chats.find(id).cloned() {
+            self.load_session(&session);
+        }
+    }
+
+    fn open_workspace(&mut self, workspace: &str) {
+        self.save_current_chat_now();
+        self.apply_workspace(workspace);
+        let latest = self
+            .chats
+            .sessions
+            .iter()
+            .filter(|session| same_workspace(&session.workspace, workspace))
+            .max_by_key(|session| session.updated)
+            .cloned();
+        if let Some(session) = latest {
+            self.load_session(&session);
+        } else {
+            self.active_chat = None;
+            self.chat.new_chat();
+            self.tab = Tab::Chat;
+        }
+    }
+
+    fn start_new_chat(&mut self) {
+        self.save_current_chat_now();
+        self.active_chat = None;
+        self.chat.new_chat();
+        self.tab = Tab::Chat;
     }
 
     fn tab_title(&self) -> &'static str {
@@ -1421,7 +1567,7 @@ impl eframe::App for GuiApp {
         }
 
         egui::SidePanel::left("nav")
-            .exact_width(264.0)
+            .exact_width(300.0)
             .frame(
                 egui::Frame::none()
                     .fill(p.surface_container_low)
@@ -1429,9 +1575,9 @@ impl eframe::App for GuiApp {
             )
             .show(ctx, |ui| {
                 ui.add_space(4.0);
-                if new_chat_button(ui, &self.theme).clicked() {
-                    self.chat.new_chat();
-                    self.tab = Tab::Chat;
+                let busy = self.chat.is_busy();
+                if new_chat_button(ui, &self.theme).clicked() && !busy {
+                    self.start_new_chat();
                 }
                 ui.add_space(6.0);
                 for tab in [Tab::Chat, Tab::Download, Tab::Train, Tab::Docs, Tab::Settings] {
@@ -1450,7 +1596,7 @@ impl eframe::App for GuiApp {
 
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
-                    ui.label(self.theme.section(tr("ПРОЕКТЫ")));
+                    ui.label(self.theme.section(tr("РАБОЧИЕ ПРОСТРАНСТВА")));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if add_icon_button(ui, &self.theme).clicked() {
                             let start = if self.settings.active_project.trim().is_empty() {
@@ -1463,49 +1609,98 @@ impl eframe::App for GuiApp {
                     });
                 });
                 ui.add_space(2.0);
-                if self.settings.projects.is_empty() {
-                    ui.label(self.theme.label(tr("Нет проектов — нажми +")));
-                } else {
-                    let projects = self.settings.projects.clone();
-                    for path in projects {
-                        let active = self.settings.active_project == path;
-                        let (open, remove) = project_row(ui, &self.theme, &path, active);
-                        if remove {
-                            self.remove_project(&path);
-                        } else if open {
-                            self.set_project(path);
+
+                let scroll_h = (ui.available_height() - 64.0).max(120.0);
+                let mut open_workspace: Option<String> = None;
+                let mut open_chat: Option<String> = None;
+                let mut remove_project: Option<String> = None;
+                egui::ScrollArea::vertical()
+                    .drag_to_scroll(false)
+                    .max_height(scroll_h)
+                    .show(ui, |ui| {
+                        let default_ws = self.base.ws.display().to_string();
+                        let projects = self.settings.projects.clone();
+                        let mut sessions: Vec<(String, String, u64, String)> = self
+                            .chats
+                            .sessions
+                            .iter()
+                            .map(|s| (s.id.clone(), s.title.clone(), s.updated, s.workspace.clone()))
+                            .collect();
+                        sessions.sort_by(|a, b| b.2.cmp(&a.2));
+
+                        for path in &projects {
+                            if same_workspace(path, &default_ws) {
+                                continue;
+                            }
+                            let active = !self.settings.active_project.trim().is_empty()
+                                && same_workspace(&self.settings.active_project, path);
+                            let (open, remove) = project_row(ui, &self.theme, path, active);
+                            if remove {
+                                remove_project = Some(path.clone());
+                            } else if open && !busy {
+                                open_workspace = Some(path.clone());
+                            }
+                            for (id, title, updated, _workspace) in sessions
+                                .iter()
+                                .filter(|(_, _, _, ws)| same_workspace(ws, path))
+                            {
+                                let active_chat =
+                                    self.active_chat.as_deref() == Some(id.as_str());
+                                if chat_row(ui, &self.theme, title, *updated, active_chat)
+                                    && !busy
+                                {
+                                    open_chat = Some(id.clone());
+                                }
+                            }
                         }
-                    }
-                }
-                ui.add_space(14.0);
-                section_label(ui, &self.theme, tr("Недавние"));
-                ui.add_space(2.0);
-                let recents: Vec<String> = self
-                    .chat
-                    .messages
-                    .iter()
-                    .filter(|m| m.role == "user")
-                    .map(|m| m.content.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .collect();
-                if recents.is_empty() {
-                    ui.label(self.theme.label(tr("Нет недавних чатов")));
-                } else {
-                    for text in recents.iter().rev().take(6) {
-                        let short: String = text.chars().take(34).collect();
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(short).size(13.0).color(p.on_surface_variant),
-                                )
-                                .fill(egui::Color32::TRANSPARENT)
-                                .stroke(egui::Stroke::NONE)
-                                .rounding(egui::Rounding::same(16.0)),
-                            )
-                            .clicked()
+
+                        let default_active = self.settings.active_project.trim().is_empty()
+                            || same_workspace(&self.settings.active_project, &default_ws);
+                        if default_workspace_row(ui, &self.theme, &default_ws, default_active)
+                            && !busy
                         {
-                            self.chat.input = text.clone();
-                            self.tab = Tab::Chat;
+                            open_workspace = Some(default_ws.clone());
                         }
+                        for (id, title, updated, _workspace) in sessions
+                            .iter()
+                            .filter(|(_, _, _, ws)| same_workspace(ws, &default_ws))
+                        {
+                            let active_chat = self.active_chat.as_deref() == Some(id.as_str());
+                            if chat_row(ui, &self.theme, title, *updated, active_chat) && !busy {
+                                open_chat = Some(id.clone());
+                            }
+                        }
+
+                        let ungrouped: Vec<&(String, String, u64, String)> = sessions
+                            .iter()
+                            .filter(|(_, _, _, ws)| {
+                                !same_workspace(ws, &default_ws)
+                                    && !projects.iter().any(|p| same_workspace(p, ws))
+                            })
+                            .collect();
+                        if !ungrouped.is_empty() {
+                            section_label(ui, &self.theme, tr("Разгруппировано"));
+                            for (id, title, updated, _) in ungrouped {
+                                let active_chat =
+                                    self.active_chat.as_deref() == Some(id.as_str());
+                                if chat_row(ui, &self.theme, title, *updated, active_chat)
+                                    && !busy
+                                {
+                                    open_chat = Some(id.clone());
+                                }
+                            }
+                        }
+                    });
+                if let Some(path) = remove_project {
+                    self.remove_project(&path);
+                }
+                if let Some(id) = open_chat {
+                    if !self.chat.is_busy() {
+                        self.open_chat(&id);
+                    }
+                } else if let Some(workspace) = open_workspace {
+                    if !self.chat.is_busy() {
+                        self.open_workspace(&workspace);
                     }
                 }
 
@@ -1628,6 +1823,9 @@ impl eframe::App for GuiApp {
             Some(PickerResult::Open) | None => {}
         }
 
+        self.sync_active_chat();
+        self.flush_chats(!self.chat.is_busy());
+
         self.sync_chat_settings();
 
         self.draw_setup_window(ctx);
@@ -1635,6 +1833,10 @@ impl eframe::App for GuiApp {
         if self.splash_alpha > 0.001 {
             self.draw_splash(ctx);
         }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_current_chat_now();
     }
 }
 
@@ -1770,6 +1972,118 @@ fn project_row(
     let del_clicked = del.clicked();
     resp.on_hover_text(path);
     (row_clicked && !del_clicked, del_clicked)
+}
+
+fn same_workspace(a: &str, b: &str) -> bool {
+    let a = a.trim_end_matches(|c| c == '\\' || c == '/');
+    let b = b.trim_end_matches(|c| c == '\\' || c == '/');
+    if cfg!(windows) {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
+fn relative_time(ts: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let secs = now.saturating_sub(ts);
+    if secs < 60 {
+        crate::tf!("сейчас", "now", "ahora")
+    } else if secs < 3600 {
+        crate::tf!("{}мин", "{}m", "{}min", secs / 60)
+    } else if secs < 86400 {
+        crate::tf!("{}ч", "{}h", "{}h", secs / 3600)
+    } else {
+        crate::tf!("{}д", "{}d", "{}d", secs / 86400)
+    }
+}
+
+/// Строка «Рабочая область по умолчанию».
+fn default_workspace_row(ui: &mut egui::Ui, theme: &Theme, path: &str, active: bool) -> bool {
+    let p = theme.pal;
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 40.0),
+        egui::Sense::click(),
+    );
+    let painter = ui.painter().clone();
+    if active {
+        painter.rect_filled(rect, egui::Rounding::same(20.0), p.secondary_container);
+    } else if resp.hovered() {
+        painter.rect_filled(rect, egui::Rounding::same(20.0), p.surface_container_highest);
+    }
+    let fg = if active { p.on_secondary_container } else { p.on_surface };
+    theme::draw_icon(
+        &painter,
+        egui::pos2(rect.left() + 22.0, rect.center().y),
+        theme::icons::FOLDER,
+        17.0,
+        fg,
+    );
+    let name = tr("Рабочая область по умолчанию");
+    let max_chars = (((rect.width() - 72.0) / 7.2).max(4.0)) as usize;
+    let shown: String = if name.chars().count() > max_chars {
+        format!("{}…", name.chars().take(max_chars.saturating_sub(1)).collect::<String>())
+    } else {
+        name.to_string()
+    };
+    painter.text(
+        egui::pos2(rect.left() + 38.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        shown,
+        theme::title_font(13.0),
+        fg,
+    );
+    resp.on_hover_text(path).clicked()
+}
+
+/// Строка чата внутри рабочего пространства.
+fn chat_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    title: &str,
+    updated: u64,
+    active: bool,
+) -> bool {
+    let p = theme.pal;
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 32.0),
+        egui::Sense::click(),
+    );
+    let painter = ui.painter().clone();
+    if active {
+        painter.rect_filled(rect, egui::Rounding::same(16.0), p.surface_container_highest);
+    } else if resp.hovered() {
+        painter.rect_filled(rect, egui::Rounding::same(16.0), p.surface_container_high);
+    }
+    let fg = if active { p.on_surface } else { p.on_surface_variant };
+    let time = relative_time(updated);
+    let left = rect.left() + 18.0;
+    let right = rect.right() - 8.0;
+    let time_w = time.chars().count() as f32 * 6.0 + 8.0;
+    let max_chars = (((right - left - time_w) / 7.0).max(4.0)) as usize;
+    let shown: String = if title.chars().count() > max_chars {
+        format!("{}…", title.chars().take(max_chars.saturating_sub(1)).collect::<String>())
+    } else {
+        title.to_string()
+    };
+    painter.text(
+        egui::pos2(left, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        shown,
+        theme::title_font(12.5),
+        fg,
+    );
+    painter.text(
+        egui::pos2(right, rect.center().y),
+        egui::Align2::RIGHT_CENTER,
+        time,
+        egui::FontId::proportional(10.5),
+        p.on_surface_variant,
+    );
+    resp.on_hover_text(title).clicked()
 }
 
 /// M3 extended FAB в начале drawer: тональная пилюля primary_container,
@@ -3699,11 +4013,15 @@ pub fn run(base: Launch, autostart: bool, start_tab: &str, theme_name: Option<&s
         options,
         Box::new(move |cc| {
             let mut app = GuiApp::new(cc, base);
-            app.seed = seed;
-            app.settings = st;
-            app.theme_dark = dark;
-            app.set_theme_mode(dark, oled);
-            app.apply_settings();
+    app.seed = seed;
+    app.settings = st;
+    app.chats = ChatStore::load();
+    app.theme_dark = dark;
+    app.set_theme_mode(dark, oled);
+    app.apply_settings();
+    if app.settings.welcome_done {
+        app.restore_last_chat();
+    }
             if !app.settings.welcome_done {
                 app.welcome = Some(crate::onboarding::Onboarding::new(dark, oled));
                 app.splash_alpha = 0.0;

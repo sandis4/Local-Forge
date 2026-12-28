@@ -109,6 +109,7 @@ pub fn es(text: &'static str) -> &'static str {
         "Dataset" => "Conjunto de datos",
         "dataset: {}" => "conjunto de datos: {}",
         "Default training" => "Entrenamiento predeterminado",
+        "Default workspace" => "Espacio de trabajo predeterminado",
         "Dependencies" => "Dependencias",
         "Desktop" => "Escritorio",
         "Desktop GPU" => "GPU de escritorio",
@@ -422,6 +423,7 @@ pub fn es(text: &'static str) -> &'static str {
         "training_state (position in data)" => "training_state (posición en los datos)",
         "Translate text" => "Traducir texto",
         "Try again" => "Intentar de nuevo",
+        "Ungrouped" => "Sin grupo",
         "Up" => "Arriba",
         "updated {}" => "actualizado {}",
         "Validating settings…" => "Validando configuración…",
@@ -432,6 +434,7 @@ pub fn es(text: &'static str) -> &'static str {
         "Warmup (fraction)" => "Calentamiento (fracción)",
         "Warnings: {}" => "Avisos: {}",
         "warnings: {}" => "avisos: {}",
+        "WORKSPACES" => "ESPACIOS DE TRABAJO",
         "Weight dtype" => "Tipo de dato de los pesos",
         "Weight mode" => "Modo de pesos",
         "What is currently in memory: this Local Forge window, Ollama and other llama.cpp processes." => "Qué hay ahora en memoria: esta ventana de Local Forge, Ollama y otros procesos de llama.cpp.",
@@ -484,6 +487,9 @@ mod tests {
     fn translates_core_ui_and_keeps_fallbacks() {
         assert_eq!(es("Activity"), "Actividad");
         assert_eq!(es("Settings"), "Configuración");
+        assert_eq!(es("WORKSPACES"), "ESPACIOS DE TRABAJO");
+        assert_eq!(es("Default workspace"), "Espacio de trabajo predeterminado");
+        assert_eq!(es("Ungrouped"), "Sin grupo");
         assert_eq!(es("not a known key"), "not a known key");
     }
 }

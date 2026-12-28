@@ -22,8 +22,9 @@ next to the exe (one line with the path to `python.exe`).
 ## Screens
 
 On the left is M3-style navigation: the logo, “New chat”, **Chat** (the main
-screen), **Model hub**, **Training**, **Settings**, the “Projects” and
-“Recent” sections, and a user card. Light theme by default; **Dark** and
+screen), **Model hub**, **Training**, **Settings**, the **Workspaces**
+section (each workspace lists its saved chats), the default workspace,
+“Ungrouped” chats and a user card. Light theme by default; **Dark** and
 **OLED** (true black) are available in Settings. On first launch a short
 onboarding introduces the app, confirms the language detected from the system,
 lets you pick the theme and requires model folders from LM Studio or Ollama.
@@ -34,6 +35,13 @@ to the app afterwards (Russian, English or Spanish). Existing installations
 skip it. The bottom of the
 Settings tab shows whether the Python dependencies are installed and lets you
 install them or check again; settings are saved before that prompt appears.
+
+Chat history lives in `%APPDATA%\LocalForge\chats.json`. A chat started in a
+workspace is saved there; with no workspace it goes to the default workspace.
+Removing a workspace does not delete its chats — they move to **Ungrouped**.
+Selecting a workspace opens its latest chat; **New chat** saves the current
+one first. Titles come from the first user message and the sidebar shows the
+last activity time.
 
 Python processes (chat engine, llama.cpp, Hugging Face) are started with
 `CREATE_NO_WINDOW`, so no console windows appear. Loading is shown with an
