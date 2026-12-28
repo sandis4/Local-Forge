@@ -2371,9 +2371,9 @@ impl GuiApp {
         ui.add_space(10.0);
         self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(self.theme.section(tr("Другие папки моделей")));
+            ui.label(self.theme.section(tr("Папки моделей")));
             ui.label(self.theme.label(tr(
-                "Модели из LM Studio и Ollama; сканируются вместе с рабочей папкой.",
+                "Модели из Ollama и LM Studio; папки можно подключать и отключать.",
             )));
             if self.settings.extra_model_dirs.is_empty() {
                 ui.label(self.theme.label(tr("Дополнительные папки не подключены.")));
@@ -2449,6 +2449,97 @@ impl GuiApp {
             ui.label(self.theme.label(tr("Локальный запуск GGUF-моделей, хаб, обучение и публичный API. Без облака.")));
             ui.label(self.theme.label(tr("Бета: возможны ошибки. Публичный API — только через Radmin VPN, ключ фиксированный.")));
         });
+
+        ui.add_space(10.0);
+        let mut deps_recheck = false;
+        let mut deps_download = false;
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(self.theme.section(tr("Зависимости")));
+            if let Some(r) = self.setup.report.clone() {
+                let python_bad = !r.python_ok || !r.missing.is_empty();
+                if python_bad {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(tr(
+                                "Без Python-зависимостей программа не будет работать. Настройки при этом сохраняются — установите зависимости и нажмите «Проверить снова».",
+                            ))
+                            .color(self.theme.pal.error),
+                        )
+                        .wrap(),
+                    );
+                    if !r.python_ok {
+                        ui.label(self.theme.label(crate::tf!(
+                            "Python не запускается: {}",
+                            "Python did not start: {}",
+                            r.error.clone().unwrap_or_else(|| r.python.clone())
+                        )));
+                    }
+                    if !r.missing.is_empty() {
+                        ui.label(self.theme.label(tr("Не найдены модули Python:")));
+                        for m in &r.missing {
+                            ui.label(self.theme.mono(m.clone(), 12.0));
+                        }
+                    }
+                } else {
+                    ui.label(self.theme.label(tr("Python-зависимости установлены.")));
+                }
+                if !r.llama_ok {
+                    ui.label(
+                        RichText::new(tr(
+                            "llama-server не найден в llama_bin — GGUF-чат не запустится.",
+                        ))
+                        .color(warn_color()),
+                    );
+                }
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    if !r.python_ok
+                        && theme::button(
+                            ui,
+                            &self.theme,
+                            tr("Скачать Python"),
+                            ButtonKind::Tonal,
+                            true,
+                        )
+                        .clicked()
+                    {
+                        deps_download = true;
+                    }
+                    if python_bad
+                        && theme::button(
+                            ui,
+                            &self.theme,
+                            tr("Установить зависимости"),
+                            ButtonKind::Tonal,
+                            true,
+                        )
+                        .clicked()
+                    {
+                        run_setup(&self.base.ws);
+                    }
+                    if theme::button(
+                        ui,
+                        &self.theme,
+                        tr("Проверить снова"),
+                        ButtonKind::Text,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        deps_recheck = true;
+                    }
+                });
+            } else {
+                ui.label(self.theme.label(tr("Проверяю зависимости…")));
+            }
+        });
+        if deps_download {
+            open_url("https://www.python.org/downloads/");
+        }
+        if deps_recheck {
+            self.start_setup_check(true);
+        }
 
         if dirty {
             self.apply_settings();

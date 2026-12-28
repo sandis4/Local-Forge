@@ -148,9 +148,11 @@ impl Onboarding {
 
     fn draw_setup(&mut self, ui: &mut egui::Ui, theme: &Theme) -> Action {
         let p = theme.pal;
-        if self.step == Step::Appearance {
+        if self.step == Step::Folders {
             self.ensure_folders();
         }
+        let has_folders = !self.folders.is_empty();
+        let any_selected = self.folders.iter().any(|f| f.selected);
 
         let detected_name = if self.detected == "ru" { "Russian" } else { "English" };
         let (title, subtitle) = match self.step {
@@ -166,17 +168,26 @@ impl Onboarding {
                     .to_string(),
             ),
             Step::Folders => (
-                "Other model folders",
-                "Local Forge found model folders used by other apps. Use them in the model list? Nothing is copied; you can change this later in Settings."
-                    .to_string(),
+                if has_folders {
+                    "Model folders"
+                } else {
+                    "Model app required"
+                },
+                if has_folders {
+                    "Local Forge uses models from Ollama and LM Studio. Choose at least one app folder; the files stay where they are. You can change this later in Settings."
+                } else {
+                    "Local Forge uses models from Ollama or LM Studio. Install one, download a model, then press Check again."
+                }
+                .to_string(),
             ),
             Step::Intro => ("", String::new()),
         };
         let next_label = match self.step {
-            Step::Appearance if self.folders.is_empty() => "Finish",
+            Step::Folders if !has_folders => "Check again",
             Step::Folders => "Finish",
             _ => "Continue",
         };
+        let primary_enabled = !(matches!(self.step, Step::Folders) && has_folders && !any_selected);
         let show_back = !matches!(self.step, Step::Intro);
         let mut back = false;
         let mut next = false;
@@ -326,6 +337,21 @@ impl Onboarding {
                                     });
                                 ui.add_space(8.0);
                             }
+                            if !has_folders {
+                                ui.label(
+                                    RichText::new(
+                                        "No model app found. Install Ollama or LM Studio and download at least one model, then press Check again.",
+                                    )
+                                    .size(12.5)
+                                    .color(p.error),
+                                );
+                            } else if !any_selected {
+                                ui.label(
+                                    RichText::new("Select at least one app to continue.")
+                                        .size(12.5)
+                                        .color(p.error),
+                                );
+                            }
                         }
                         Step::Intro => {}
                     }
@@ -338,8 +364,14 @@ impl Onboarding {
                             back = true;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if theme::button(ui, theme, next_label, ButtonKind::Filled, true)
-                                .clicked()
+                            if theme::button(
+                                ui,
+                                theme,
+                                next_label,
+                                ButtonKind::Filled,
+                                primary_enabled,
+                            )
+                            .clicked()
                             {
                                 next = true;
                             }
@@ -365,9 +397,6 @@ impl Onboarding {
                 if back {
                     self.step = Step::Language;
                 } else if next {
-                    if self.folders.is_empty() {
-                        return self.finish_action();
-                    }
                     self.step = Step::Folders;
                 }
             }
@@ -375,7 +404,14 @@ impl Onboarding {
                 if back {
                     self.step = Step::Appearance;
                 } else if next {
-                    return self.finish_action();
+                    if self.folders.is_empty() {
+                        // Пользователь установил Ollama/LM Studio, пока окно
+                        // было открыто: ищем папки заново.
+                        self.folders_scanned = false;
+                        self.ensure_folders();
+                    } else if self.folders.iter().any(|f| f.selected) {
+                        return self.finish_action();
+                    }
                 }
             }
             Step::Intro => {}

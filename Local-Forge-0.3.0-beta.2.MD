@@ -810,10 +810,12 @@ with different prompt sets kept the card at the same x/y, the title read
   `surface`/`surface_dim`/lowest containers, with slightly tinted tonal
   containers so cards remain visible. The same choice is in Settings and via
   `--theme oled`.
-- Setup step 3 appears only when LM Studio or Ollama has models. It shows the
-  detected app folders, their model counts and a per-source **Use** switch.
-  Nothing is copied; selected folders are stored in `extra_model_dirs`.
-  The step is skipped automatically when no models are found.
+- Setup step 3 is always present and requires at least one model source from
+  LM Studio or Ollama. It shows the detected app folders, their model counts
+  and a per-source **Use** switch. Nothing is copied; selected folders are
+  stored in `extra_model_dirs`. **Finish** is disabled until at least one
+  source is selected. If no source is found, the step stops on **Model app
+  required** with **Check again** and does not let setup finish.
 
 ### Model folders from other apps
 - LM Studio is detected through `~/.lmstudio/settings.json` (`downloadsFolder`)
@@ -850,3 +852,37 @@ with different prompt sets kept the card at the same x/y, the title read
   LM Studio and Ollama models, and Ollama blobs are recognized by the engine.
 - The local `Learning on CPU/local-forge.exe` is rebuilt. GitHub release assets
   were not repackaged and the release body was not edited.
+
+---
+
+## 24. Dependency prompt at the end of Settings and mandatory model sources (28.12.2026)
+
+- The last Settings card is now **Dependencies** / **Зависимости**. It shows
+  the latest Python dependency check:
+  - missing modules or a broken Python path are shown in the error colour;
+  - **Download Python** appears when Python did not start;
+  - **Install dependencies** opens `setup.bat` / `setup.sh`;
+  - **Check again** reruns the background check.
+- The existing startup **Required resources** window still appears when
+  dependencies are missing. Onboarding persists settings before that window
+  is shown, so the dependency prompt never loses the selected language, theme
+  or model folders.
+- Onboarding no longer skips the model folder step. A fresh install must have
+  at least one source with models from LM Studio or Ollama; with none, setup
+  is blocked on **Model app required**. The step has no Local Forge-owned
+  model folder option. The existing Model Hub and workspace model scan are
+  unchanged; removing those is a separate product change.
+- Files: `src/gui.rs` (Settings card), `src/onboarding.rs` (mandatory source),
+  `src/i18n.rs` (RU/EN strings), README/README_BETA/README_SOURCE.
+- Verification:
+  - `cargo test --offline` — 38 passed, 2 ignored.
+  - A temporary virtualenv with no `torch`/`transformers`/`peft`/`safetensors`/
+    `psutil` made the app report all five missing; the startup window and the
+    Settings **Dependencies** card showed the warning and install/re-check
+    actions. Onboarding completed with that Python and saved its settings
+    before the prompt appeared.
+  - A temporary `USERPROFILE` without `.lmstudio`/`.ollama` forced the
+    **Model app required** step; `Finish` was absent and **Check again** was
+    offered.
+  - The local `Learning on CPU/local-forge.exe` is rebuilt. GitHub release
+    assets were not repackaged and the release body was not edited.

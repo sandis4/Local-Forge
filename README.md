@@ -26,9 +26,13 @@ screen), **Model hub**, **Training**, **Settings**, the “Projects” and
 “Recent” sections, and a user card. Light theme by default; **Dark** and
 **OLED** (true black) are available in Settings. On first launch a short
 onboarding introduces the app, confirms the language detected from the system,
-lets you pick the theme and offers model folders already used by LM Studio or
-Ollama. The onboarding text and buttons are English; the selected language is
-applied to the app afterwards. Existing installations skip it.
+lets you pick the theme and requires model folders from LM Studio or Ollama.
+At least one model folder from those apps is required before setup can
+finish; the **Model app required** step can re-scan after they are installed.
+The onboarding text and buttons are English; the selected language is applied
+to the app afterwards. Existing installations skip it. The bottom of the
+Settings tab shows whether the Python dependencies are installed and lets you
+install them or check again; settings are saved before that prompt appears.
 
 Python processes (chat engine, llama.cpp, Hugging Face) are started with
 `CREATE_NO_WINDOW`, so no console windows appear. Loading is shown with an
