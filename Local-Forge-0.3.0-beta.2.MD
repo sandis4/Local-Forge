@@ -889,6 +889,33 @@ with different prompt sets kept the card at the same x/y, the title read
 
 ---
 
+## 26. Reasoning tokens no longer leak into the answer (28.12.2026)
+
+- Dory 2.0 has `<think>` / `</think>` special tokens; its template opens
+  `<think>` in the assistant prompt. `llama_bin-dory2` (llama.cpp
+  `c7a2009` build) with the default `--reasoning-format auto` already returns
+  `reasoning_content` separately from `content`; the Python engine forwards
+  them as `reasoning` and `token` events.
+- The GUI bug: `Chat::ask` added an empty assistant placeholder, reasoning
+  events inserted a `reasoning` message after it, and token events appended
+  to the last message — which had become the reasoning message. The final
+  answer was rendered inside the collapsible **Размышления** block, even
+  though the model had emitted the end-of-thinking token.
+- Fix: the placeholder is gone; the first answer token creates (or extends)
+  an assistant message after the reasoning message. Reasoning now stays
+  above the final answer.
+- Added `chat::tests::reasoning_stays_separate_from_answer`.
+- Verification:
+  - raw `llama_bin-dory2` with Dory2.0-4B-Q8_K_XL and `think=true` returned
+    reasoning and content separately; `think=false` returned content only;
+  - the app engine with the same model also delivered separate `reasoning`
+    and `token` events;
+  - `cargo test --offline` — 40 passed, 2 ignored.
+- Files: `src/chat.rs`. The local `Learning on CPU/local-forge.exe` is
+  rebuilt; GitHub release assets were not repackaged.
+
+---
+
 ## 25. Spanish interface (28.12.2026)
 
 - The interface is now **Russian / English / Spanish**. `i18n` stores three

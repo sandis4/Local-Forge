@@ -740,7 +740,6 @@ impl Chat {
             return;
         }
 
-        self.messages.push(Msg { role: "assistant".into(), content: String::new() });
         let history: Vec<Value> = self
             .messages
             .iter()
@@ -959,8 +958,15 @@ impl Chat {
             }
             ChatEvent::Token { text } => {
                 if let Some(t) = text {
-                    if let Some(last) = self.messages.last_mut() {
-                        last.content.push_str(&t);
+                    // Reasoning events arrive first and add a `reasoning` message.
+                    // The answer must start a new assistant message after it.
+                    if self.messages.last().is_some_and(|m| m.role == "assistant") {
+                        self.messages.last_mut().unwrap().content.push_str(&t);
+                    } else {
+                        self.messages.push(Msg {
+                            role: "assistant".into(),
+                            content: t,
+                        });
                     }
                 }
             }
@@ -2008,6 +2014,24 @@ mod tests {
         assert_eq!((part, total), (1, 3));
         assert!(split_shard("plain-model.gguf").is_none());
         assert!(split_shard("fake-00000-of-00002.gguf").is_none());
+    }
+
+    #[test]
+    fn reasoning_stays_separate_from_answer() {
+        let mut chat = Chat::new(std::path::Path::new("."));
+        chat.think = true;
+        chat.status = Status::Ready;
+        chat.input = "привет".into();
+        chat.ask();
+        chat.handle_event(r#"{"ev":"reasoning","text":"think "}"#);
+        chat.handle_event(r#"{"ev":"reasoning","text":"more"}"#);
+        chat.handle_event(r#"{"ev":"token","text":"Привет"}"#);
+        chat.handle_event(r#"{"ev":"token","text":"!"}"#);
+
+        let roles: Vec<&str> = chat.messages.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(roles, ["user", "reasoning", "assistant"]);
+        assert_eq!(chat.messages[1].content, "think more");
+        assert_eq!(chat.messages[2].content, "Привет!");
     }
 
     #[test]
