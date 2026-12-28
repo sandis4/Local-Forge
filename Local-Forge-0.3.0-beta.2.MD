@@ -921,7 +921,8 @@ with different prompt sets kept the card at the same x/y, the title read
 - Chat history is now persisted in `%APPDATA%\LocalForge\chats.json`, next to
   `settings.json`. Each session stores `id`, title, workspace path, model,
   created/updated timestamps and user/assistant messages. Reasoning and
-  agent/tool messages are intentionally not stored.
+  agent/tool messages are intentionally not stored. The file is replaced
+  through `chats.json.tmp` (atomic rename, with direct-write fallback).
 - The session title is the first user message, normalized and clipped to 80
   characters. The sidebar shows the last-activity time (`сейчас`, `6мин`,
   `16д`).

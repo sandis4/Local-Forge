@@ -71,7 +71,12 @@ impl ChatStore {
             return;
         };
         if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(p, text);
+            let tmp = p.with_extension("json.tmp");
+            if std::fs::write(&tmp, &text).is_ok() {
+                if std::fs::rename(&tmp, &p).is_err() {
+                    let _ = std::fs::write(&p, text);
+                }
+            }
         }
     }
 
