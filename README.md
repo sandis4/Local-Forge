@@ -75,11 +75,14 @@ indicator in the UI.
   background, so the GUI stays responsive; the pre-training check shows a
   similar figure (weights + activations + logits) on a separate line.
 - Streaming output, a “Stop” button and a tokens-per-second counter.
-- **Sessions** on the empty new-chat screen: a 3-month heatmap of activity.
+- **Sessions** on the empty new-chat screen: a 12-month heatmap of activity.
   Hover or click a day to see training minutes (CPU / GPU / CPU+GPU) and
   generated tokens broken down by the model you used. Stats live in
   the Local Forge app-data directory (`%APPDATA%\LocalForge\activity.jsonl`
   on Windows).
+- The empty new-chat screen shows 4 random prompt buttons from a pool of **40**;
+  click inserts a complete prepared prompt into the composer, not just a label.
+  The set is re-rolled on every new chat/restart.
 - The chat also works without a safetensors model — just pick a GGUF.
 
 ### Shared API over Radmin VPN
@@ -313,9 +316,9 @@ entirely from one seed colour, the shapes are tonal pills and cards.
   navigation drawer with a `secondary_container` pill on the active item; an
   extended “New chat” FAB in `primary_container`; theme swatches — 32 px
   circles.
-- Chat: a tonal badge, a 50 px headline, assist suggestion chips (a click
-  inserts the text into the composer), bubbles with one cut corner, a 28
-  composer capsule and a round send FAB.
+- Chat: a tonal badge, a 50 px headline, 4 random assist chips from a 40-prompt
+  pool (a click inserts the full prompt into the composer), bubbles with one
+  cut corner, a 28 composer capsule and a round send FAB.
 - Text: Roboto Medium for headings and labels, Roboto Mono only for
   metadata. Fonts are embedded in the exe (`assets/fonts/`), so the look is
   the same on any system. Icons are Material Symbols Rounded (a 4 KB subset

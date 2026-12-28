@@ -161,6 +161,10 @@ pub struct Chat {
     show_adv: bool,
     workspace: String,
     activity: crate::activity::Activity,
+    /// Четыре случайные кнопки-подсказки; пересобираются в новом чате.
+    prompt_ideas: Vec<&'static crate::prompts::PromptIdea>,
+    /// Меняется в new_chat(): сбрасывает прокрутку пустого экрана наверх.
+    empty_scroll_key: u64,
     /// Рядом с llama_bin есть ggml-cuda — GGUF может уйти на GPU.
     gguf_has_cuda: bool,
     scan_rx: Option<std::sync::mpsc::Receiver<(Vec<ModelEntry>, Vec<String>, Vec<String>)>>,
@@ -449,6 +453,8 @@ impl Chat {
             show_adv: false,
             workspace: ws.display().to_string(),
             activity: crate::activity::Activity::new(),
+            prompt_ideas: crate::prompts::sample(4),
+            empty_scroll_key: 0,
             gguf_has_cuda: llama_has_cuda(ws),
             scan_rx: None,
             params_rx: None,
@@ -729,6 +735,8 @@ impl Chat {
         self.agent_answer.clear();
         self.reasoning.clear();
         self.web_note.clear();
+        self.prompt_ideas = crate::prompts::sample(4);
+        self.empty_scroll_key = self.empty_scroll_key.wrapping_add(1);
     }
 
     /// Выбрать модель без автозапуска: параметры (ctx, потоки, KV) можно
@@ -1034,109 +1042,31 @@ impl Chat {
         }
 
         if self.messages.is_empty() {
-            let free = (ui.available_height() - 250.0).max(0.0);
-            ui.add_space((free * 0.12).min(72.0));
-            let hint = match self.status {
-                Status::Unloaded => match self.models.iter().find(|m| m.path == self.model) {
-                    Some(m) => {
-                        let params = m
-                            .active
-                            .clone()
-                            .or_else(|| m.total.map(models::fmt_params))
-                            .unwrap_or_default();
-                        if params.is_empty() {
-                            crate::tf!("{:.0} МБ", "{:.0} MB", m.size_mb)
-                        } else {
-                            crate::tf!("{params} · {:.0} МБ", "{params} · {:.0} MB", m.size_mb)
-                        }
-                    }
-                    None => tr("Выбери модель сверху.").to_string(),
-                },
-                Status::Loading => crate::tf!("Загружаю… {}", "Loading… {}", self.loading_msg),
-                Status::Ready => format!("{} · {}", self.model, self.info),
-                Status::Generating => tr("Генерирую…").to_string(),
-                Status::Failed => tr("Не удалось загрузить модель — смотри ошибку выше.").to_string(),
-            };
-            // Material You empty state: тональная плашка, крупный заголовок,
-            // и assist-чипы-подсказки. Клик по чипу подставляет текст в композер.
-            let model_text = if self.model.is_empty() {
-                tr("Модель не выбрана").to_string()
-            } else {
-                self.model.clone()
-            };
-            let wide = ui.available_width() >= 820.0;
+            let wide = ui.available_width() >= 1200.0;
             let mut suggestion: Option<&'static str> = None;
-            ui.horizontal(|ui| {
-                ui.add_space(20.0);
-                ui.vertical(|ui| {
-                    egui::Frame::none()
-                        .fill(p.primary_container)
-                        .rounding(Rounding::same(8.0))
-                        .inner_margin(egui::Margin::symmetric(12.0, 6.0))
-                        .show(ui, |ui| {
-                            ui.label(
-                                RichText::new(tr("Локальный инференс / CPU"))
-                                    .font(theme::title_font(12.0))
-                                    .color(p.on_primary_container),
-                            );
-                        });
-                    ui.add_space(10.0);
-                    ui.label(
-                        RichText::new(crate::tf!(
-                            "Локальный
-интеллект.",
-                            "Local
-intelligence."
-                        ))
-                            .font(egui::FontId::new(50.0, egui::FontFamily::Proportional))
-                            .color(p.on_surface),
-                    );
-                    ui.label(
-                        RichText::new(tr("Без облака."))
-                            .font(egui::FontId::new(50.0, egui::FontFamily::Proportional))
-                            .color(p.primary),
-                    );
-                    ui.add_space(10.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        for s in [
-                            tr("Объясни код"),
-                            tr("Напиши план"),
-                            tr("Переведи текст"),
-                            tr("Придумай идею"),
-                        ] {
-                            if suggestion_chip(ui, theme, s) {
-                                suggestion = Some(s);
-                            }
-                        }
+            if wide {
+                let free = (ui.available_height() - 250.0).max(0.0);
+                ui.add_space((free * 0.12).min(72.0));
+                suggestion = self.empty_state(ui, theme, true);
+                let rest = (ui.available_height() - 170.0).max(0.0);
+                ui.add_space(rest);
+            } else {
+                // В узком окне карточка уходит под приветствие. Чтобы
+                // композер всегда оставался в пределах окна, верхняя часть
+                // (приветствие + карточка) прокручивается.
+                let top_h = (ui.available_height() - 170.0).max(0.0);
+                ScrollArea::vertical()
+                    .id_salt(("empty_state_scroll", self.empty_scroll_key))
+                    .auto_shrink([false, false])
+                    .max_height(top_h)
+                    .show(ui, |ui| {
+                        ui.add_space(8.0);
+                        suggestion = self.empty_state(ui, theme, false);
                     });
-                    ui.add_space(10.0);
-                    ui.label(
-                        RichText::new(&model_text)
-                        .font(theme::title_font(12.0))
-                        .color(p.on_surface),
-                    );
-                    ui.add_space(2.0);
-                    ui.label(RichText::new(&hint).size(12.0).color(p.on_surface_variant));
-                });
-                if wide {
-                    ui.add_space(18.0);
-                    self.activity.ui(ui, theme);
-                }
-            });
-            if !wide {
-                ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(20.0);
-                    self.activity.ui(ui, theme);
-                });
             }
             if let Some(s) = suggestion {
                 self.input = s.to_string();
             }
-            // Композер у нижнего края.
-            let rest = (ui.available_height() - 170.0).max(0.0);
-            ui.add_space(rest);
         } else {
             let h = (ui.available_height() - 190.0).max(160.0);
             ui.allocate_ui_with_layout(
@@ -1152,6 +1082,108 @@ intelligence."
         self.composer(ui, theme, python, engine_dir, ws);
         self.advanced_window(ui.ctx(), theme, python, engine_dir, ws, busy);
         action
+    }
+
+    /// Приветствие, случайные промпты и карточка Sessions на пустом экране.
+    /// Возвращает готовый промпт, если нажата одна из кнопок-подсказок.
+    fn empty_state(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        wide: bool,
+    ) -> Option<&'static str> {
+        let p = theme.pal;
+        let hint = match self.status {
+            Status::Unloaded => match self.models.iter().find(|m| m.path == self.model) {
+                Some(m) => {
+                    let params = m
+                        .active
+                        .clone()
+                        .or_else(|| m.total.map(models::fmt_params))
+                        .unwrap_or_default();
+                    if params.is_empty() {
+                        crate::tf!("{:.0} МБ", "{:.0} MB", m.size_mb)
+                    } else {
+                        crate::tf!("{params} · {:.0} МБ", "{params} · {:.0} MB", m.size_mb)
+                    }
+                }
+                None => tr("Выбери модель сверху.").to_string(),
+            },
+            Status::Loading => crate::tf!("Загружаю… {}", "Loading… {}", self.loading_msg),
+            Status::Ready => format!("{} · {}", self.model, self.info),
+            Status::Generating => tr("Генерирую…").to_string(),
+            Status::Failed => tr("Не удалось загрузить модель — смотри ошибку выше.").to_string(),
+        };
+        // Material You empty state: тональная плашка, крупный заголовок,
+        // и assist-чипы-подсказки. Клик по чипу подставляет текст в композер.
+        let model_text = if self.model.is_empty() {
+            tr("Модель не выбрана").to_string()
+        } else {
+            self.model.clone()
+        };
+        let mut suggestion: Option<&'static str> = None;
+        ui.horizontal(|ui| {
+            ui.add_space(20.0);
+            ui.vertical(|ui| {
+                ui.set_max_width(500.0);
+                egui::Frame::none()
+                    .fill(p.primary_container)
+                    .rounding(Rounding::same(8.0))
+                    .inner_margin(egui::Margin::symmetric(12.0, 6.0))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(tr("Локальный инференс / CPU"))
+                                .font(theme::title_font(12.0))
+                                .color(p.on_primary_container),
+                        );
+                    });
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(crate::tf!(
+                        "Локальный
+интеллект.",
+                        "Local
+intelligence."
+                    ))
+                    .font(egui::FontId::new(50.0, egui::FontFamily::Proportional))
+                    .color(p.on_surface),
+                );
+                ui.label(
+                    RichText::new(tr("Без облака."))
+                        .font(egui::FontId::new(50.0, egui::FontFamily::Proportional))
+                        .color(p.primary),
+                );
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for idea in &self.prompt_ideas {
+                        if suggestion_chip(ui, theme, crate::prompts::label(idea)) {
+                            suggestion = Some(crate::prompts::prompt(idea));
+                        }
+                    }
+                });
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(&model_text)
+                        .font(theme::title_font(12.0))
+                        .color(p.on_surface),
+                );
+                ui.add_space(2.0);
+                ui.label(RichText::new(&hint).size(12.0).color(p.on_surface_variant));
+            });
+            if wide {
+                ui.add_space(18.0);
+                self.activity.ui(ui, theme);
+            }
+        });
+        if !wide {
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                ui.add_space(20.0);
+                self.activity.ui(ui, theme);
+            });
+        }
+        suggestion
     }
 
     fn messages_panel(&mut self, ui: &mut egui::Ui, theme: &Theme) {

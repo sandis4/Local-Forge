@@ -3,7 +3,7 @@
 //!
 //! Данные пишет Python (`python/activity.py`) в
 //! `%APPDATA%\LocalForge\activity.jsonl` — append-only JSON Lines.  Здесь файл
-//! только читается: GUI строит из событий карту за последние 3 месяца и
+//! только читается: GUI строит из событий карту за последние 12 месяцев и
 //! рисует её на пустом экране нового чата.
 
 use std::collections::BTreeMap;
@@ -83,22 +83,24 @@ impl Activity {
         }
     }
 
-    /// Карточка «Сессии за 3 месяца» для пустого экрана чата.
+    /// Карточка «Сессии за 12 месяцев» для пустого экрана чата.
     pub fn ui(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         self.refresh();
         let p = theme.pal;
         let today = Local::now().date_naive();
         let range_start = today
-            .checked_sub_months(Months::new(3))
-            .unwrap_or_else(|| today - ChronoDuration::days(89));
+            .checked_sub_months(Months::new(12))
+            .unwrap_or_else(|| today - ChronoDuration::days(365));
 
         // Клетки выравниваем по понедельникам, как в GitHub-контрибуции.
         let week_start =
             range_start - ChronoDuration::days(range_start.weekday().num_days_from_monday() as i64);
         let weeks = ((today - week_start).num_days() / 7 + 1) as usize;
 
-        let cell = 11.0_f32;
-        let gap = 3.0_f32;
+        // Год — это 53–54 колонки. Клетки чуть меньше, чтобы карточка
+        // оставалась компактной и помещалась рядом с приветствием.
+        let cell = 9.0_f32;
+        let gap = 2.0_f32;
         let label_w = 24.0_f32;
         let month_h = 14.0_f32;
         let grid_w = weeks as f32 * (cell + gap) - gap;
@@ -139,7 +141,7 @@ impl Activity {
                         );
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new(crate::tf!("за 3 месяца", "last 3 months"))
+                            RichText::new(crate::tf!("за 12 месяцев", "last 12 months"))
                                 .size(11.0)
                                 .color(p.on_surface_variant),
                         );

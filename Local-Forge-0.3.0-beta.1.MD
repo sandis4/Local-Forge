@@ -654,6 +654,9 @@ the history starts accumulating from the first run with this build.
 
 `cargo test`: 30 passed, 2 ignored.
 
+Later expanded to a full 12-month window and to random prompt chips; see
+section 21.
+
 ---
 
 ## 19. Mods and MCP tools (after 0.3.0-beta.1)
@@ -731,3 +734,36 @@ Verified: py_compile; core CLI `models`; MCP `initialize` → `tools/list` →
 Hugging Face search, `files` for `gpt2`, and a small `config.json` download;
 register/copy of a local GGUF and split-shard grouping; mocked GGUF quant
 download flattening.
+
+---
+
+## 21. Sessions for 12 months and random prompt chips (28.12.2026)
+
+The **Sessions** card now covers **12 months** instead of 3. To keep a full
+year readable, the heatmap cells are 9 px with a 2 px gap (about 53–54 week
+columns); the subtitle is `за 12 месяцев` / `last 12 months`. The rolling
+window still starts 12 months before today, aligned to weeks.
+
+Layout is responsive: the card stays beside the headline when the content
+width is at least 1200 logical px. On narrower windows it moves under the
+headline, and the top part of the empty chat (headline + card) is wrapped in
+a vertical `ScrollArea` so the composer and the Agent/Think/Web row always
+stay inside the window; the scroll area is keyed per new chat, so New chat
+returns to the top. The `Sessions` card footer/tooltip still shows the
+selected day, training split (CPU/GPU/CPU+GPU) and tokens by model.
+
+The four assist chips are now chosen from a pool of **40** ready prompts in
+`src/prompts.rs`. They are stored as localized `(ru_label, en_label,
+ru_prompt, en_prompt)` entries; 4 unique entries are sampled with a
+time/counter-seeded xorshift shuffle and re-rolled on every `new_chat`
+(New chat, model switch, app start). A click inserts the full prepared prompt
+into the composer, not just the short label. The pool covers code
+explanation/debugging/refactoring/tests, planning, translation, summaries,
+editing, comparison, research, study, drawing/regex/SQL/shell, prompts for
+other AI, risk review, and more.
+
+Verified with debug UI screenshots (Russian/English, light/dark, default and
+maximized): 12 month labels Jan–Dec, a full-year grid, the card beside the
+hero on a wide window, card scrolling on a 1180×760 default window with the
+composer visible, a chip click filling the composer with the complete prompt,
+and New chat re-rolling the four labels. `cargo test`: 33 passed, 2 ignored.

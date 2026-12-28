@@ -24,6 +24,7 @@ mod memory;
 mod mods;
 mod models;
 mod parse;
+mod prompts;
 mod runner;
 mod settings;
 mod setup_check;
