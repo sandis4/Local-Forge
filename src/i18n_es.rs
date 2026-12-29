@@ -79,6 +79,8 @@ pub fn es(text: &'static str) -> &'static str {
         "Chosen/rejected pairs file" => "Archivo de pares elegidos/rechazados",
         "Clear" => "Limpiar",
         "Close" => "Cerrar",
+        "Farewell" => "Adiós",
+        "Author of Heretic · 2025–2026" => "Autor de Heretic · 2025–2026",
         "Code" => "Código",
         "Compute on" => "Calcular en",
         "Computing the plan and validating settings…" => "Calculando el plan y validando la configuración…",
@@ -426,6 +428,8 @@ pub fn es(text: &'static str) -> &'static str {
         "Pinned" => "Fijados",
         "Pin chat" => "Fijar chat",
         "Unpin chat" => "Desfijar chat",
+        "Heretic helped thousands of people get models they control themselves. Thank you." => "Heretic ayudó a miles de personas a obtener modelos que controlan ellas mismas. Gracias.",
+        "“Farewell, my friends. In times like these, one should be proud to be labeled a heretic.”" => "«Adiós, amigos. En tiempos como estos, uno debería estar orgulloso de que lo llamen hereje.»",
         "Ungrouped" => "Sin grupo",
         "Up" => "Arriba",
         "updated {}" => "actualizado {}",
@@ -496,6 +500,8 @@ mod tests {
         assert_eq!(es("Pinned"), "Fijados");
         assert_eq!(es("Pin chat"), "Fijar chat");
         assert_eq!(es("Unpin chat"), "Desfijar chat");
+        assert_eq!(es("Farewell"), "Adiós");
+        assert_eq!(es("Author of Heretic · 2025–2026"), "Autor de Heretic · 2025–2026");
         assert_eq!(es("not a known key"), "not a known key");
     }
 }

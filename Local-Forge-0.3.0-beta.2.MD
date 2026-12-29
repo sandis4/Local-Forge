@@ -1027,3 +1027,32 @@ with different prompt sets kept the card at the same x/y, the title read
     `pinned` in `chats.json`, and neither click opened the chat.
   - The local `Learning on CPU/local-forge.exe` is rebuilt; GitHub release
     assets were not repackaged.
+
+---
+
+## 29. Пасхалка в память о Heretic (29.12.2026)
+
+- Автор Heretic, Philipp Emanuel Weidmann (p-e-w), 28.11.2026 закрыл
+  репозиторий с прощальным письмом. В интерфейсе это отмечено как дань
+  уважения, без вывода о причине.
+- В карточке «Метод» при выборе цели `heretic` появилась маленькая свеча
+  (Material Symbols `candle`, U+F588). Наведение показывает подсказку
+  «Прощание» / «Farewell» / «Adiós»; клик открывает окно памяти: имя автора,
+  годы 2025–2026, его прощальная фраза о еретиках, строка «… Спасибо»,
+  GitHub и «Закрыть». Это не ссылка и не поле формы — заметить можно только
+  при выборе метода Heretic.
+- Строки переведены на ru/en/es (`i18n.rs`, `i18n_es.rs`); испанский тест
+  покрывает новые ключи. Свеча добавлена в `src/theme.rs` как
+  `icons::CANDLE`; subset шрифта вырос с 24 до 25 глифов (5,416 байт), все
+  прежние координаты глифов не изменились. `tools/font_glyphs.py` знает
+  `candle`.
+- Файлы: `src/gui.rs`, `src/theme.rs`, `src/i18n.rs`, `src/i18n_es.rs`,
+  `tools/font_glyphs.py`, `assets/fonts/MaterialSymbols-subset.ttf`,
+  журнал.
+- Проверка:
+  - `cargo test --offline` — 48 passed, 2 ignored.
+  - В изолированном APPDATA: выбор `heretic` показывает свечу в карточке
+    «Метод»; клик открывает окно памяти на ru, en и es, кнопка «Закрыть»
+    закрывает его.
+  - Локальный `Learning on CPU/local-forge.exe` пересобран; ассеты релиза
+    на GitHub не перепаковывались.

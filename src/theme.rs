@@ -82,6 +82,7 @@ pub mod icons {
     pub const MAXIMIZE: char = '\u{e3c6}';
     pub const PUSH_PIN: char = '\u{f10d}';
     pub const KEEP: char = '\u{f027}';
+    pub const CANDLE: char = '\u{f588}';
 }
 
 pub fn icon_font(size: f32) -> FontId {

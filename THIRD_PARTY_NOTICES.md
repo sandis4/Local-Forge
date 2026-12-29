@@ -3,6 +3,7 @@
 ## Heretic 2.1.0
 - License: AGPL-3.0-or-later
 - Source: https://github.com/p-e-w/heretic
+- Author: Philipp Emanuel Weidmann (p-e-w). Thank you.
 - Included as an optional ARA/abliteration component. Its `LICENSE` and source are kept in `heretic-2.1.0/`.
 
 ## llama.cpp

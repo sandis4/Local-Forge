@@ -349,6 +349,7 @@ pub struct GuiApp {
     loaded_models: LoadedModels,
     mods_note: Option<String>,
     welcome: Option<crate::onboarding::Onboarding>,
+    heretic_memorial: bool,
 }
 
 const BOOL_FLAGS: &[&str] = &[
@@ -628,6 +629,7 @@ impl GuiApp {
             loaded_models: LoadedModels::default(),
             mods_note: None,
             welcome: None,
+            heretic_memorial: false,
         };
         // Никакого Python при старте: окно появляется сразу.
         // Проверка ресурсов запускается из run() после загрузки настроек.
@@ -1486,6 +1488,70 @@ impl GuiApp {
         }
     }
 
+    /// Пасхалка в память об авторе Heretic (p-e-w, Philipp Emanuel Weidmann).
+    /// Открывается маленькой свечой в карточке «Метод» при цели Heretic.
+    fn draw_heretic_memorial(&mut self, ctx: &egui::Context) {
+        if !self.heretic_memorial {
+            return;
+        }
+        let p = self.theme.pal;
+        let mut open = true;
+        let mut close = false;
+        let mut source = false;
+        egui::Window::new(tr("Прощание"))
+            .id(egui::Id::new("lf_heretic_memorial"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_width(480.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.set_width(440.0);
+                ui.vertical_centered(|ui| {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(theme::icons::CANDLE)
+                            .font(theme::icon_font(44.0))
+                            .color(p.primary),
+                    );
+                    ui.add_space(6.0);
+                    ui.label(self.theme.display("Philipp Emanuel Weidmann", 20.0));
+                    ui.label(self.theme.label(tr("Автор Heretic · 2025–2026")));
+                });
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(tr(
+                        "«Прощайте, друзья. В такие времена стоит гордиться тем, что тебя называют еретиком.»",
+                    ))
+                    .italics()
+                    .color(p.on_surface),
+                );
+                ui.add_space(8.0);
+                ui.label(self.theme.label(tr(
+                    "Heretic помог тысячам людей получить модели, которые они контролируют сами. Спасибо.",
+                )));
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if theme::button(ui, &self.theme, tr("GitHub"), ButtonKind::Text, true)
+                        .clicked()
+                    {
+                        source = true;
+                    }
+                    if theme::button(ui, &self.theme, tr("Закрыть"), ButtonKind::Text, true)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            });
+        if source {
+            open_url("https://github.com/p-e-w/heretic");
+        }
+        if close || !open {
+            self.heretic_memorial = false;
+        }
+    }
+
 }
 
 impl eframe::App for GuiApp {
@@ -1899,6 +1965,7 @@ impl eframe::App for GuiApp {
         self.sync_chat_settings();
 
         self.draw_setup_window(ctx);
+        self.draw_heretic_memorial(ctx);
 
         if self.splash_alpha > 0.001 {
             self.draw_splash(ctx);
@@ -3631,6 +3698,18 @@ impl GuiApp {
                 pair(ui, &self.theme, "Heretic: trials", &mut self.form.heretic_trials, "3", "Startup trials", &mut self.form.heretic_startup_trials, "1");
                 combo_row(ui, &self.theme, tr("Heretic: квантование"), &mut self.form.heretic_quant, &["auto", "none", "bnb4"]);
                 ui.label(self.theme.label(tr("Heretic меняет веса через ARA, без градиентного обучения. Обучающий датасет и SFT-поля ниже не используются. Нужна merged HF-модель, а не LoRA-чекпоинт.")));
+                ui.add_space(4.0);
+                let candle = ui.add(
+                    egui::Label::new(
+                        RichText::new(theme::icons::CANDLE)
+                            .font(theme::icon_font(15.0))
+                            .color(self.theme.pal.outline),
+                    )
+                    .sense(egui::Sense::click()),
+                );
+                if candle.on_hover_text(tr("Прощание")).clicked() {
+                    self.heretic_memorial = true;
+                }
             }
         });
 
