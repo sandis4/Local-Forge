@@ -62,6 +62,7 @@ jobs:
           cmake --build build --target llama-server --parallel
           mkdir -p ../llama_bin-dory2
           cp -a build/bin/. ../llama_bin-dory2/
+          if [ -f LICENSE ]; then cp LICENSE ../llama_bin-dory2/LICENSE; fi
 
       - name: Stage release
         run: |

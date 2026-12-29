@@ -1056,3 +1056,44 @@ with different prompt sets kept the card at the same x/y, the title read
     закрывает его.
   - Локальный `Learning on CPU/local-forge.exe` пересобран; ассеты релиза
     на GitHub не перепаковывались.
+
+---
+
+## 30. Подготовка выпуска 0.3.0-beta.2 (29.12.2026)
+
+- Версия **0.3.0-beta.2** подготовлена локально. Тег `v0.3.0-beta.2` и
+  GitHub Release не создавались, новых ассетов на GitHub нет — публичного
+  объявления выпуска не было.
+- Собраны артефакты в `dist/`:
+  `local-forge-0.3.0-beta.2-win64.zip` (20.2 MB),
+  `local-forge-0.3.0-beta.2-linux-x64.tar.gz` (38.7 MB),
+  `local-forge-0.3.0-beta.2-src.zip` (1.23 MB),
+  `local-forge-core-0.1.0.zip` (0.08 MB) и
+  `local-forge-core-0.1.0-win64.zip` (7.16 MB).
+  Linux-архив собран через `workflow_dispatch` workflow `Linux beta` на
+  `main`; `Attach to GitHub Release` при этом не выполнялся (он только для
+  тегов `v*`).
+- Сообщение для выпуска: `release-notes-0.3.0-beta.2.md` — What's new,
+  Fixed, Installation (Windows), Linux, Local Forge Core (CLI / MCP),
+  Important, Credits и ссылка на сравнение
+  `v0.3.0-beta.1...v0.3.0-beta.2`.
+- `pack_release.py` теперь кладёт в Windows-архив `LICENSE` и
+  `THIRD_PARTY_NOTICES.md`, а также `LICENSE` llama.cpp в `llama_bin` и
+  `llama_bin-dory2`. `pack_source.py` и раньше кладёт лицензию Heretic и
+  уведомления; он пересобран после обновления README_SOURCE.
+- `README.md` и `README_BETA.md` дополнены карточкой **Loaded models**;
+  `README_SOURCE.md` — закреплёнными чатами, Loaded models, Activity и
+  отдельными пакетами Local Forge Core. Обновлён workflow
+  `linux-beta.yml` (копия лицензии llama.cpp в `llama_bin-dory2`).
+- Проверка:
+  - `cargo test --offline` — 48 passed, 2 ignored.
+  - `local-forge.exe --version` → `forge-train 0.3.0-beta.2`;
+    exe внутри Windows-архива совпадает с локальным.
+  - Windows-архив распакован и запущен: окно открывается, `--version`
+    работает; в архиве есть `local-forge-core/`, `MODS.md`, `LICENSE`,
+    `THIRD_PARTY_NOTICES.md`, `llama_bin/LICENSE`.
+  - Linux-архив: 253 файла, есть `local-forge`, `local-forge-core/`,
+    `MODS.md`, `README_LINUX.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`,
+    `llama_bin` и `llama_bin-dory2`.
+  - Standalone CLI: `lfcore.py --version` → `local-forge-core 0.1.0`,
+    `models` выводит JSON.

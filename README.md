@@ -35,6 +35,9 @@ to the app afterwards (Russian, English or Spanish). Existing installations
 skip it. The bottom of the
 Settings tab shows whether the Python dependencies are installed and lets you
 install them or check again; settings are saved before that prompt appears.
+Settings also has a **Loaded models** card showing what is in memory right
+now — this Local Forge window (chat and training), Ollama, other
+`llama-server`/`llama-cli` processes and other Local Forge training runs.
 
 Chat history lives in `%APPDATA%\LocalForge\chats.json`. A chat started in a
 workspace is saved there; with no workspace it goes to the default workspace.
