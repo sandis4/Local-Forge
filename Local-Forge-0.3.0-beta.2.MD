@@ -889,6 +889,43 @@ with different prompt sets kept the card at the same x/y, the title read
 
 ---
 
+## 25. Spanish interface (28.12.2026)
+
+- The interface is now **Russian / English / Spanish**. `i18n` stores three
+  language codes, `tr()` falls back Russian → English → Spanish, and the new
+  `i18n_es.rs` module holds the Spanish table.
+- `tf!` now takes a third literal:
+  `crate::tf!("ru {}", "en {}", "es {}", value)`. Every call site carries
+  its Spanish format string, so runtime statuses, errors, counters and
+  progress lines are localized too.
+- Onboarding's language step offers **Spanish interface** and detects Spanish
+  from the Windows UI language (`GetUserDefaultUILanguage` primary language
+  `0x000A`; `LC_ALL`/`LC_MESSAGES`/`LANG` starting with `es` elsewhere).
+  The onboarding chrome itself remains English by design.
+- Settings → **Interface language** has `RU / EN / ES`. The selected language
+  is applied immediately and saved in `settings.json`.
+- Model Hub tabs are localized from the same `tf!` path (`Descubrir`,
+  `En el dispositivo`, `modelos`, `conjuntos`).
+- All 40 ready-made chat prompts have Spanish labels and full instructions.
+  Activity month/weekday names are Spanish, and the built-in NVIDIA guide has
+  `python/docs/nvidia_gpu.es.md` (`Docs` now carries `ru`, `en`, `es`).
+- Files: `src/i18n.rs`, `src/i18n_es.rs` (new), `src/main.rs`,
+  `src/onboarding.rs`, `src/gui.rs`, `src/prompts.rs`, `src/activity.rs`,
+  `src/docs.rs`, `src/settings.rs`, `src/downloads.rs`,
+  `python/docs/nvidia_gpu.es.md`,
+  README/README_BETA/README_SOURCE.
+- Verification:
+  - `cargo test --offline` — 39 passed, 2 ignored (including a Spanish map
+    translation/fallback test).
+  - Spanish main screen, prompt chips, Settings (ES selected), Model Hub
+    tabs, Training and the NVIDIA guide were checked with `lang: "es"`.
+  - Onboarding language step was checked with the new third option; the
+    card fits at the standard window size.
+  - The local `Learning on CPU/local-forge.exe` is rebuilt. GitHub release
+    assets were not repackaged and the release body was not edited.
+
+---
+
 ## 26. Reasoning tokens no longer leak into the answer (28.12.2026)
 
 - Dory 2.0 has `<think>` / `</think>` special tokens; its template opens
@@ -961,37 +998,32 @@ with different prompt sets kept the card at the same x/y, the title read
 
 ---
 
-## 25. Spanish interface (28.12.2026)
+## 28. Pinned chats (29.12.2026)
 
-- The interface is now **Russian / English / Spanish**. `i18n` stores three
-  language codes, `tr()` falls back Russian → English → Spanish, and the new
-  `i18n_es.rs` module holds the Spanish table.
-- `tf!` now takes a third literal:
-  `crate::tf!("ru {}", "en {}", "es {}", value)`. Every call site carries
-  its Spanish format string, so runtime statuses, errors, counters and
-  progress lines are localized too.
-- Onboarding's language step offers **Spanish interface** and detects Spanish
-  from the Windows UI language (`GetUserDefaultUILanguage` primary language
-  `0x000A`; `LC_ALL`/`LC_MESSAGES`/`LANG` starting with `es` elsewhere).
-  The onboarding chrome itself remains English by design.
-- Settings → **Interface language** has `RU / EN / ES`. The selected language
-  is applied immediately and saved in `settings.json`.
-- Model Hub tabs are localized from the same `tf!` path (`Descubrir`,
-  `En el dispositivo`, `modelos`, `conjuntos`).
-- All 40 ready-made chat prompts have Spanish labels and full instructions.
-  Activity month/weekday names are Spanish, and the built-in NVIDIA guide has
-  `python/docs/nvidia_gpu.es.md` (`Docs` now carries `ru`, `en`, `es`).
-- Files: `src/i18n.rs`, `src/i18n_es.rs` (new), `src/main.rs`,
-  `src/onboarding.rs`, `src/gui.rs`, `src/prompts.rs`, `src/activity.rs`,
-  `src/docs.rs`, `src/settings.rs`, `src/downloads.rs`,
-  `python/docs/nvidia_gpu.es.md`,
-  README/README_BETA/README_SOURCE.
+- `ChatSession` has a new `pinned` field (`#[serde(default)]`, so older
+  `chats.json` files load with every chat unpinned) and `ChatStore::toggle_pin`.
+- Pinned chats are collected in a **«Закреплённые»** / **Pinned** / **Fijados**
+  section at the top of the sidebar. They are removed from their workspace
+  and **Разгруппировано** groups, so each chat appears exactly once.
+- Each chat row has a pin button on the right (Material Symbols `push_pin` /
+  `keep`). A click toggles the state without opening the chat; the state is
+  saved immediately and survives restart. Tooltips: «Закрепить чат» /
+  «Открепить чат».
+- The embedded icon subset grew from 22 to 24 glyphs (5,100 bytes instead of
+  4,428): `push_pin` U+F10D and `keep` U+F027 were added from the full
+  Material Symbols Rounded variable font (instantiated at FILL 0 / GRAD 0 /
+  opsz 24 / wght 400); all 22 previous glyph coordinates are unchanged.
+  `tools/font_glyphs.py` knows both new names.
+- Files: `src/chat_store.rs`, `src/gui.rs`, `src/theme.rs`, `src/i18n.rs`,
+  `src/i18n_es.rs`, `tools/font_glyphs.py`,
+  `assets/fonts/MaterialSymbols-subset.ttf`, README/README_BETA.
 - Verification:
-  - `cargo test --offline` — 39 passed, 2 ignored (including a Spanish map
-    translation/fallback test).
-  - Spanish main screen, prompt chips, Settings (ES selected), Model Hub
-    tabs, Training and the NVIDIA guide were checked with `lang: "es"`.
-  - Onboarding language step was checked with the new third option; the
-    card fits at the standard window size.
-  - The local `Learning on CPU/local-forge.exe` is rebuilt. GitHub release
-    assets were not repackaged and the release body was not edited.
+  - `cargo test --offline` — 48 passed, 2 ignored (added tests for pin
+    toggling, `upsert` keeping the flag, and old sessions loading as
+    unpinned).
+  - A temp APPDATA with three pinned chats in two workspaces and an unknown
+    workspace produced the **Закреплённые** section; clicking the pin on an
+    unpinned chat set `pinned: true`, clicking the pinned icon cleared
+    `pinned` in `chats.json`, and neither click opened the chat.
+  - The local `Learning on CPU/local-forge.exe` is rebuilt; GitHub release
+    assets were not repackaged.

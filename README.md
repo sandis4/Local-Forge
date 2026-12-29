@@ -41,7 +41,9 @@ workspace is saved there; with no workspace it goes to the default workspace.
 Removing a workspace does not delete its chats — they move to **Ungrouped**.
 Selecting a workspace opens its latest chat; **New chat** saves the current
 one first. Titles come from the first user message and the sidebar shows the
-last activity time.
+last activity time. Every chat row has a pin button on the right: pinned chats
+form the **Pinned** section at the top, and the same pin unpins them. Existing
+chats without the field load as unpinned.
 
 Python processes (chat engine, llama.cpp, Hugging Face) are started with
 `CREATE_NO_WINDOW`, so no console windows appear. Loading is shown with an
@@ -342,7 +344,7 @@ entirely from one seed colour, the shapes are tonal pills and cards.
   cut corner, a 28 composer capsule and a round send FAB.
 - Text: Roboto Medium for headings and labels, Roboto Mono only for
   metadata. Fonts are embedded in the exe (`assets/fonts/`), so the look is
-  the same on any system. Icons are Material Symbols Rounded (a 4 KB subset
+  the same on any system. Icons are Material Symbols Rounded (a 5 KB subset
   with only the needed glyphs), not hand-drawn strokes.
 
 ## What's inside

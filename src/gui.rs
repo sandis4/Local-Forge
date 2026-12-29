@@ -1614,19 +1614,52 @@ impl eframe::App for GuiApp {
                 let mut open_workspace: Option<String> = None;
                 let mut open_chat: Option<String> = None;
                 let mut remove_project: Option<String> = None;
+                let mut toggle_pin: Option<String> = None;
                 egui::ScrollArea::vertical()
                     .drag_to_scroll(false)
                     .max_height(scroll_h)
                     .show(ui, |ui| {
                         let default_ws = self.base.ws.display().to_string();
                         let projects = self.settings.projects.clone();
-                        let mut sessions: Vec<(String, String, u64, String)> = self
+                        let mut sessions: Vec<(String, String, u64, String, bool)> = self
                             .chats
                             .sessions
                             .iter()
-                            .map(|s| (s.id.clone(), s.title.clone(), s.updated, s.workspace.clone()))
+                            .map(|s| {
+                                (
+                                    s.id.clone(),
+                                    s.title.clone(),
+                                    s.updated,
+                                    s.workspace.clone(),
+                                    s.pinned,
+                                )
+                            })
                             .collect();
                         sessions.sort_by(|a, b| b.2.cmp(&a.2));
+
+                        let pinned: Vec<&(String, String, u64, String, bool)> =
+                            sessions.iter().filter(|s| s.4).collect();
+                        if !pinned.is_empty() {
+                            section_label(ui, &self.theme, tr("Закреплённые"));
+                            for (id, title, updated, _workspace, pinned) in pinned {
+                                let active_chat =
+                                    self.active_chat.as_deref() == Some(id.as_str());
+                                let (open, pin) = chat_row(
+                                    ui,
+                                    &self.theme,
+                                    id,
+                                    title,
+                                    *updated,
+                                    active_chat,
+                                    *pinned,
+                                );
+                                if pin {
+                                    toggle_pin = Some(id.clone());
+                                } else if open && !busy {
+                                    open_chat = Some(id.clone());
+                                }
+                            }
+                        }
 
                         for path in &projects {
                             if same_workspace(path, &default_ws) {
@@ -1640,15 +1673,26 @@ impl eframe::App for GuiApp {
                             } else if open && !busy {
                                 open_workspace = Some(path.clone());
                             }
-                            for (id, title, updated, _workspace) in sessions
+                            for (id, title, updated, _workspace, pinned) in sessions
                                 .iter()
-                                .filter(|(_, _, _, ws)| same_workspace(ws, path))
+                                .filter(|(_, _, _, ws, pinned)| {
+                                    !pinned && same_workspace(ws, path)
+                                })
                             {
                                 let active_chat =
                                     self.active_chat.as_deref() == Some(id.as_str());
-                                if chat_row(ui, &self.theme, title, *updated, active_chat)
-                                    && !busy
-                                {
+                                let (open, pin) = chat_row(
+                                    ui,
+                                    &self.theme,
+                                    id,
+                                    title,
+                                    *updated,
+                                    active_chat,
+                                    *pinned,
+                                );
+                                if pin {
+                                    toggle_pin = Some(id.clone());
+                                } else if open && !busy {
                                     open_chat = Some(id.clone());
                                 }
                             }
@@ -1661,31 +1705,54 @@ impl eframe::App for GuiApp {
                         {
                             open_workspace = Some(default_ws.clone());
                         }
-                        for (id, title, updated, _workspace) in sessions
+                        for (id, title, updated, _workspace, pinned) in sessions
                             .iter()
-                            .filter(|(_, _, _, ws)| same_workspace(ws, &default_ws))
+                            .filter(|(_, _, _, ws, pinned)| {
+                                !pinned && same_workspace(ws, &default_ws)
+                            })
                         {
                             let active_chat = self.active_chat.as_deref() == Some(id.as_str());
-                            if chat_row(ui, &self.theme, title, *updated, active_chat) && !busy {
+                            let (open, pin) = chat_row(
+                                ui,
+                                &self.theme,
+                                id,
+                                title,
+                                *updated,
+                                active_chat,
+                                *pinned,
+                            );
+                            if pin {
+                                toggle_pin = Some(id.clone());
+                            } else if open && !busy {
                                 open_chat = Some(id.clone());
                             }
                         }
 
-                        let ungrouped: Vec<&(String, String, u64, String)> = sessions
+                        let ungrouped: Vec<&(String, String, u64, String, bool)> = sessions
                             .iter()
-                            .filter(|(_, _, _, ws)| {
-                                !same_workspace(ws, &default_ws)
+                            .filter(|(_, _, _, ws, pinned)| {
+                                !pinned
+                                    && !same_workspace(ws, &default_ws)
                                     && !projects.iter().any(|p| same_workspace(p, ws))
                             })
                             .collect();
                         if !ungrouped.is_empty() {
                             section_label(ui, &self.theme, tr("Разгруппировано"));
-                            for (id, title, updated, _) in ungrouped {
+                            for (id, title, updated, _, pinned) in ungrouped {
                                 let active_chat =
                                     self.active_chat.as_deref() == Some(id.as_str());
-                                if chat_row(ui, &self.theme, title, *updated, active_chat)
-                                    && !busy
-                                {
+                                let (open, pin) = chat_row(
+                                    ui,
+                                    &self.theme,
+                                    id,
+                                    title,
+                                    *updated,
+                                    active_chat,
+                                    *pinned,
+                                );
+                                if pin {
+                                    toggle_pin = Some(id.clone());
+                                } else if open && !busy {
                                     open_chat = Some(id.clone());
                                 }
                             }
@@ -1694,7 +1761,10 @@ impl eframe::App for GuiApp {
                 if let Some(path) = remove_project {
                     self.remove_project(&path);
                 }
-                if let Some(id) = open_chat {
+                if let Some(id) = toggle_pin {
+                    self.chats.toggle_pin(&id);
+                    self.chats_dirty = true;
+                } else if let Some(id) = open_chat {
                     if !self.chat.is_busy() {
                         self.open_chat(&id);
                     }
@@ -2039,14 +2109,17 @@ fn default_workspace_row(ui: &mut egui::Ui, theme: &Theme, path: &str, active: b
     resp.on_hover_text(path).clicked()
 }
 
-/// Строка чата внутри рабочего пространства.
+/// Строка чата: открыть по клику, закрепить кнопкой-булавкой.
+/// Возвращает (открыть, переключить закрепление).
 fn chat_row(
     ui: &mut egui::Ui,
     theme: &Theme,
+    id: &str,
     title: &str,
     updated: u64,
     active: bool,
-) -> bool {
+    pinned: bool,
+) -> (bool, bool) {
     let p = theme.pal;
     let (rect, resp) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), 32.0),
@@ -2061,7 +2134,16 @@ fn chat_row(
     let fg = if active { p.on_surface } else { p.on_surface_variant };
     let time = relative_time(updated);
     let left = rect.left() + 18.0;
-    let right = rect.right() - 8.0;
+    let pin_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - 16.0, rect.center().y),
+        egui::vec2(26.0, 26.0),
+    );
+    let pin_resp = ui.interact(
+        pin_rect,
+        ui.id().with(("chat_pin", id)),
+        egui::Sense::click(),
+    );
+    let right = pin_rect.left() - 6.0;
     let time_w = time.chars().count() as f32 * 6.0 + 8.0;
     let max_chars = (((right - left - time_w) / 7.0).max(4.0)) as usize;
     let shown: String = if title.chars().count() > max_chars {
@@ -2083,7 +2165,29 @@ fn chat_row(
         egui::FontId::proportional(10.5),
         p.on_surface_variant,
     );
-    resp.on_hover_text(title).clicked()
+    if pin_resp.hovered() {
+        painter.circle_filled(pin_rect.center(), 13.0, p.surface_container_highest);
+    }
+    theme::draw_icon(
+        &painter,
+        pin_rect.center(),
+        if pinned {
+            theme::icons::KEEP
+        } else {
+            theme::icons::PUSH_PIN
+        },
+        17.0,
+        if pinned { p.primary } else { p.on_surface_variant },
+    );
+    let pin_resp = pin_resp.on_hover_text(if pinned {
+        tr("Открепить чат")
+    } else {
+        tr("Закрепить чат")
+    });
+    let pin_clicked = pin_resp.clicked();
+    let row_clicked = resp.clicked();
+    resp.on_hover_text(title);
+    (row_clicked && !pin_clicked, pin_clicked)
 }
 
 /// M3 extended FAB в начале drawer: тональная пилюля primary_container,

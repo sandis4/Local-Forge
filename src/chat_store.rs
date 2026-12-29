@@ -21,6 +21,9 @@ pub struct ChatSession {
     pub created: u64,
     #[serde(default)]
     pub updated: u64,
+    /// Закреплённый чат показывается в блоке «Закреплённые».
+    #[serde(default)]
+    pub pinned: bool,
     #[serde(default)]
     pub messages: Vec<Msg>,
 }
@@ -84,6 +87,13 @@ impl ChatStore {
         self.sessions.iter().find(|s| s.id == id)
     }
 
+    /// Переключить закрепление; возвращает новое состояние.
+    pub fn toggle_pin(&mut self, id: &str) -> Option<bool> {
+        let session = self.sessions.iter_mut().find(|s| s.id == id)?;
+        session.pinned = !session.pinned;
+        Some(session.pinned)
+    }
+
     /// Обновить текущий диалог. Возвращает (id, были ли изменения).
     /// В файл попадают только сообщения user/assistant.
     pub fn upsert(
@@ -123,6 +133,7 @@ impl ChatStore {
             model: model.to_string(),
             created: now,
             updated: now,
+            pinned: false,
             messages: stored,
         });
         (id, true)
@@ -238,6 +249,29 @@ mod tests {
         assert_eq!(stored.len(), 2);
         assert_eq!(stored[0].role, "user");
         assert_eq!(stored[1].role, "assistant");
+    }
+
+    #[test]
+    fn pin_toggles_and_survives_upsert() {
+        let mut store = ChatStore::default();
+        let messages = vec![msg("user", "привет")];
+        let (id, _) = store.upsert(None, r"C:\work", "model.gguf", &messages);
+        assert!(!store.find(&id).unwrap().pinned);
+        assert_eq!(store.toggle_pin(&id), Some(true));
+        assert!(store.find(&id).unwrap().pinned);
+        assert_eq!(store.toggle_pin("unknown"), None);
+        // Новый ответ не должен сбрасывать закрепление.
+        let answered = vec![msg("user", "привет"), msg("assistant", "ответ")];
+        store.upsert(Some(&id), r"C:\work", "model.gguf", &answered);
+        assert!(store.find(&id).unwrap().pinned);
+    }
+
+    #[test]
+    fn old_sessions_load_as_unpinned() {
+        let store = parse(
+            r#"{"sessions":[{"id":"a","title":"t","workspace":"w","model":"","created":1,"updated":2,"messages":[]}]}"#,
+        );
+        assert!(!store.sessions[0].pinned);
     }
 
     #[test]

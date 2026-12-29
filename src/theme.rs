@@ -80,6 +80,8 @@ pub mod icons {
     pub const ARROW_UP: char = '\u{e5d8}';
     pub const MINIMIZE: char = '\u{e15b}';
     pub const MAXIMIZE: char = '\u{e3c6}';
+    pub const PUSH_PIN: char = '\u{f10d}';
+    pub const KEEP: char = '\u{f027}';
 }
 
 pub fn icon_font(size: f32) -> FontId {

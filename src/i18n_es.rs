@@ -423,6 +423,9 @@ pub fn es(text: &'static str) -> &'static str {
         "training_state (position in data)" => "training_state (posición en los datos)",
         "Translate text" => "Traducir texto",
         "Try again" => "Intentar de nuevo",
+        "Pinned" => "Fijados",
+        "Pin chat" => "Fijar chat",
+        "Unpin chat" => "Desfijar chat",
         "Ungrouped" => "Sin grupo",
         "Up" => "Arriba",
         "updated {}" => "actualizado {}",
@@ -490,6 +493,9 @@ mod tests {
         assert_eq!(es("WORKSPACES"), "ESPACIOS DE TRABAJO");
         assert_eq!(es("Default workspace"), "Espacio de trabajo predeterminado");
         assert_eq!(es("Ungrouped"), "Sin grupo");
+        assert_eq!(es("Pinned"), "Fijados");
+        assert_eq!(es("Pin chat"), "Fijar chat");
+        assert_eq!(es("Unpin chat"), "Desfijar chat");
         assert_eq!(es("not a known key"), "not a known key");
     }
 }
