@@ -1092,8 +1092,8 @@ with different prompt sets kept the card at the same x/y, the title read
   - Windows-архив распакован и запущен: окно открывается, `--version`
     работает; в архиве есть `local-forge-core/`, `MODS.md`, `LICENSE`,
     `THIRD_PARTY_NOTICES.md`, `llama_bin/LICENSE`.
-  - Linux-архив: 253 файла, есть `local-forge`, `local-forge-core/`,
+  - Linux-архив: 254 файла, есть `local-forge`, `local-forge-core/`,
     `MODS.md`, `README_LINUX.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`,
-    `llama_bin` и `llama_bin-dory2`.
+    `llama_bin` и `llama_bin-dory2`, в том числе `llama_bin-dory2/LICENSE`.
   - Standalone CLI: `lfcore.py --version` → `local-forge-core 0.1.0`,
     `models` выводит JSON.
