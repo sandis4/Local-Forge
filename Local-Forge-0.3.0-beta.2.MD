@@ -1097,3 +1097,30 @@ with different prompt sets kept the card at the same x/y, the title read
     `llama_bin` и `llama_bin-dory2`, в том числе `llama_bin-dory2/LICENSE`.
   - Standalone CLI: `lfcore.py --version` → `local-forge-core 0.1.0`,
     `models` выводит JSON.
+
+---
+
+## 31. Выпуск 0.3.0-beta.2 (30.12.2026)
+
+- Тег **`v0.3.0-beta.2`** создан и запушен 30.12.2026 (аннотированный,
+  «Local Forge 0.3.0-beta.2»); `main` на момент тега — `9ef27d6`.
+- GitHub Actions `Linux beta` по тегу собрал
+  `local-forge-0.3.0-beta.2-linux-x64.tar.gz` (run 52670664564, success) и
+  через `softprops/action-gh-release@v2` создал Pre-Release
+  **Local Forge 0.3.0-beta.2** на теге `v0.3.0-beta.2` (`prerelease: true`).
+- Вручную в тот же Release загружены:
+  `local-forge-0.3.0-beta.2-win64.zip` (20 247 025 байт),
+  `local-forge-core-0.1.0.zip` (80 543),
+  `local-forge-core-0.1.0-win64.zip` (7 156 733); Linux-ассет загрузил CI
+  (38 696 718). Тело релиза взято из `release-notes-0.3.0-beta.2.md`
+  (6042 символа), заголовок **Local Forge 0.3.0-beta.2**, статус
+  **Pre-release**; проверено API и HTTP-страницей (200).
+- `local-forge-0.3.0-beta.2-src.zip` в Release не прикладывался — по
+  политике (source zip отдельно; GitHub сам добавляет source archives).
+- Linux-ассет CI по тегу немного отличается от локально собранного из
+  `main` (38 696 718 vs 38 688 160 байт); локальный `dist/` синхронизирован
+  со скачанным релизным файлом.
+- Подтверждено: Windows-архив запускается, exe внутри совпадает с локальным
+  (`forge-train 0.3.0-beta.2`); Linux-архив содержит `local-forge`,
+  `local-forge-core/`, `MODS.md`, `README_LINUX.md`, `LICENSE`,
+  `THIRD_PARTY_NOTICES.md`, `llama_bin` и `llama_bin-dory2` с лицензиями.
