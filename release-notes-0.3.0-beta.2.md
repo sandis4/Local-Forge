@@ -26,8 +26,8 @@ dependency status in Settings and a reasoning-token fix.
   section at the top; clicking the same pin unpins it. The state is stored in
   `chats.json` and survives restarts. Older history files load with all chats
   unpinned.
-- **Loaded models in Settings**: the last card before dependencies shows what
-  is in memory right now — this Local Forge window (chat and training),
+- **Loaded models in Settings**: a card shows what is in memory right now —
+  this Local Forge window (chat and training),
   Ollama via `http://127.0.0.1:11434/api/ps`, other `llama-server` /
   `llama-cli` processes and other Local Forge training runs. The scanner is
   `python/loaded_models.py`; own processes are filtered by the window PID and
