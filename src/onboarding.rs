@@ -1,4 +1,4 @@
-//! Первый запуск: короткое интро с глазами и три шага настройки.
+//! Первый запуск: короткое интро с глазами и четыре шага настройки.
 //!
 //! Тексты онбординга намеренно английские: язык интерфейса ещё не подтверждён.
 //! После завершения выбранный язык/тема/папки применяются к приложению.
@@ -25,6 +25,7 @@ const INTRO_TOTAL: f32 = 4.1;
 enum Step {
     Intro,
     Language,
+    Focus,
     Appearance,
     Folders,
 }
@@ -41,6 +42,7 @@ pub struct Onboarding {
     intro_start: Instant,
     lang: String,
     detected: &'static str,
+    profile: String,
     dark: bool,
     oled: bool,
     folders: Vec<FolderChoice>,
@@ -55,6 +57,7 @@ pub enum Action {
         dark: bool,
         oled: bool,
         extra_dirs: Vec<String>,
+        profile: String,
     },
 }
 
@@ -66,6 +69,7 @@ impl Onboarding {
             intro_start: Instant::now(),
             lang: detected.to_string(),
             detected,
+            profile: "chat".to_string(),
             dark,
             oled,
             folders: Vec::new(),
@@ -100,6 +104,7 @@ impl Onboarding {
                 .filter(|f| f.selected)
                 .map(|f| f.path.to_string_lossy().to_string())
                 .collect(),
+            profile: self.profile.clone(),
         }
     }
 
@@ -166,6 +171,11 @@ impl Onboarding {
                     "We detected {detected_name} from your system. Choose the interface language."
                 ),
             ),
+            Step::Focus => (
+                "What do you enjoy?",
+                "We will set up Local Forge for that. You can change this later in Settings."
+                    .to_string(),
+            ),
             Step::Appearance => (
                 "Appearance",
                 "Choose how Local Forge looks. OLED uses true black to save power on OLED displays."
@@ -201,6 +211,7 @@ impl Onboarding {
         // её по вертикали, а не прижимаем к заголовку.
         let expected_h = match self.step {
             Step::Language => 460.0,
+            Step::Focus => 430.0,
             Step::Folders => 430.0,
             _ => 390.0,
         };
@@ -258,6 +269,37 @@ impl Onboarding {
                                 self.lang == "es",
                             ) {
                                 self.lang = "es".into();
+                            }
+                        }
+                        Step::Focus => {
+                            if language_choice(
+                                ui,
+                                theme,
+                                "Chatting with AI",
+                                "Chat, models and the hub",
+                                self.profile == "chat",
+                            ) {
+                                self.profile = "chat".into();
+                            }
+                            ui.add_space(10.0);
+                            if language_choice(
+                                ui,
+                                theme,
+                                "Experimenting",
+                                "Agent, reasoning and web search",
+                                self.profile == "experiment",
+                            ) {
+                                self.profile = "experiment".into();
+                            }
+                            ui.add_space(10.0);
+                            if language_choice(
+                                ui,
+                                theme,
+                                "Training",
+                                "Fine-tuning and maximum load",
+                                self.profile == "train",
+                            ) {
+                                self.profile = "train".into();
                             }
                         }
                         Step::Appearance => {
@@ -404,12 +446,19 @@ impl Onboarding {
                 if back {
                     self.step = Step::Intro;
                 } else if next {
+                    self.step = Step::Focus;
+                }
+            }
+            Step::Focus => {
+                if back {
+                    self.step = Step::Language;
+                } else if next {
                     self.step = Step::Appearance;
                 }
             }
             Step::Appearance => {
                 if back {
-                    self.step = Step::Language;
+                    self.step = Step::Focus;
                 } else if next {
                     self.step = Step::Folders;
                 }
@@ -697,5 +746,28 @@ pub fn system_language() -> &'static str {
             }
         }
         "en"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finish_carries_profile_choice() {
+        let mut o = Onboarding::new(false, false);
+        assert_eq!(o.profile, "chat");
+        o.lang = "es".into();
+        o.profile = "train".into();
+        match o.finish_action() {
+            Action::Finish { lang, profile, dark, oled, extra_dirs } => {
+                assert_eq!(lang, "es");
+                assert_eq!(profile, "train");
+                assert!(!dark);
+                assert!(!oled);
+                assert!(extra_dirs.is_empty());
+            }
+            _ => panic!("expected Finish"),
+        }
     }
 }

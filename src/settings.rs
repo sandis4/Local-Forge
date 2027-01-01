@@ -13,6 +13,10 @@ pub struct AppSettings {
     pub oled: bool,
     /// ru | en | es — язык интерфейса (см. i18n.rs).
     pub lang: String,
+    /// chat | experiment | train — что пользователь любит делать;
+    /// определяет стартовые настройки, выбранные в онбординге/Настройках.
+    #[serde(default = "profile_default")]
+    pub profile: String,
     /// "#rrggbb" или "system" — брать системный акцент.
     pub seed: String,
     pub chat_threads: u32,
@@ -67,12 +71,54 @@ fn welcome_default() -> bool {
     true
 }
 
+fn profile_default() -> String {
+    "chat".into()
+}
+
+/// Стартовые настройки под то, что пользователь любит делать.
+/// Меняет только значения по умолчанию; пользователь может поправить их
+/// в Настройках. Неизвестный профиль считается `chat`.
+pub fn apply_profile(s: &mut AppSettings, profile: &str) {
+    let profile = match profile {
+        "experiment" | "train" => profile,
+        _ => "chat",
+    };
+    s.profile = profile.to_string();
+    match profile {
+        "experiment" => {
+            s.chat_agent = true;
+            s.chat_think = true;
+            s.chat_web = false;
+            s.chat_max_tokens = 512;
+            s.train_preset = "work".into();
+            s.hub_quants = "unsloth".into();
+        }
+        "train" => {
+            s.chat_agent = false;
+            s.chat_think = false;
+            s.chat_web = false;
+            s.chat_max_tokens = 256;
+            s.train_preset = "max".into();
+            s.hub_quants = "runnable".into();
+        }
+        _ => {
+            s.chat_agent = false;
+            s.chat_think = false;
+            s.chat_web = false;
+            s.chat_max_tokens = 256;
+            s.train_preset = "work".into();
+            s.hub_quants = "runnable".into();
+        }
+    }
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
             dark: false,
             oled: false,
             lang: "ru".into(),
+            profile: "chat".into(),
             seed: "system".into(),
             chat_threads: 8,
             chat_ctx: 2048,
@@ -185,6 +231,7 @@ mod tests {
         assert!(s.welcome_done);
         assert!(!s.oled);
         assert!(s.extra_model_dirs.is_empty());
+        assert_eq!(s.profile, "chat");
     }
 
     #[test]
@@ -194,5 +241,35 @@ mod tests {
         assert!(good.welcome_done);
         let broken = parse_settings("not json");
         assert!(broken.welcome_done);
+    }
+
+    #[test]
+    fn profiles_pick_starter_settings() {
+        let mut s = AppSettings::default();
+        apply_profile(&mut s, "experiment");
+        assert_eq!(s.profile, "experiment");
+        assert!(s.chat_agent);
+        assert!(s.chat_think);
+        assert!(!s.chat_web);
+        assert_eq!(s.chat_max_tokens, 512);
+        assert_eq!(s.hub_quants, "unsloth");
+        assert_eq!(s.train_preset, "work");
+
+        apply_profile(&mut s, "train");
+        assert_eq!(s.profile, "train");
+        assert!(!s.chat_agent);
+        assert!(!s.chat_think);
+        assert_eq!(s.chat_max_tokens, 256);
+        assert_eq!(s.train_preset, "max");
+        assert_eq!(s.hub_quants, "runnable");
+
+        apply_profile(&mut s, "chat");
+        assert_eq!(s.profile, "chat");
+        assert!(!s.chat_agent);
+        assert_eq!(s.chat_max_tokens, 256);
+        assert_eq!(s.train_preset, "work");
+
+        apply_profile(&mut s, "unknown");
+        assert_eq!(s.profile, "chat");
     }
 }

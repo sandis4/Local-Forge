@@ -1124,3 +1124,32 @@ with different prompt sets kept the card at the same x/y, the title read
   (`forge-train 0.3.0-beta.2`); Linux-архив содержит `local-forge`,
   `local-forge-core/`, `MODS.md`, `README_LINUX.md`, `LICENSE`,
   `THIRD_PARTY_NOTICES.md`, `llama_bin` и `llama_bin-dory2` с лицензиями.
+
+---
+
+## 32. Вопрос «что вам нравится?» и стартовый профиль (30.12.2026)
+
+- В онбординг первого запуска после выбора языка добавлен шаг **Focus**:
+  «What do you enjoy?» с вариантами **Chatting with AI**, **Experimenting** и
+  **Training** (тексты шага английские, как весь онбординг). Выбор хранится
+  в `settings.profile` (`chat` / `experiment` / `train`); старые
+  `settings.json` получают `chat` по умолчанию.
+- Профиль задаёт только стартовые значения, всё это можно поменять в
+  Настройках:
+  - `chat` — агент, Think и веб-поиск выключены; max tokens 256; профиль
+    нагрузки `work`; хаб — под железо.
+  - `experiment` — агент и Think включены, веб-поиск выключен; max tokens
+    512; профиль нагрузки `work`; хаб — Unsloth.
+  - `train` — агент, Think и веб-поиск выключены; max tokens 256; профиль
+    нагрузки `max`; хаб — под железо.
+- В Настройках появилась карточка «Что вам нравится?» с тем же выбором и
+  подсказкой, какие стартовые значения он выставляет. При смене профиля
+  сразу обновляются `settings` и профиль нагрузки в форме обучения; после
+  сохранения применяются к чату.
+- Функция: `settings::apply_profile`; в `Onboarding` добавлен шаг `Focus` и
+  поле `profile` в `Action::Finish`; `README.md`, `README_SOURCE.md`,
+  `README_BETA.md` дополнены описанием вопроса.
+- Проверка: собрано; 50 passed, 2 ignored (в том числе
+  `profiles_pick_starter_settings` и `finish_carries_profile_choice`).
+  Локальный exe пересобран; релизные ассеты, тег и GitHub Release не
+  трогались.

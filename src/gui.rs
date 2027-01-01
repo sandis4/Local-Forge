@@ -950,11 +950,14 @@ impl GuiApp {
                 dark,
                 oled,
                 extra_dirs,
+                profile,
             } => {
                 self.settings.lang = lang.clone();
                 self.settings.dark = dark;
                 self.settings.oled = dark && oled;
                 self.settings.extra_model_dirs = extra_dirs;
+                crate::settings::apply_profile(&mut self.settings, &profile);
+                self.form.preset = self.settings.train_preset.clone();
                 self.settings.welcome_done = true;
                 crate::i18n::set_lang(&lang);
                 self.theme_dark = dark;
@@ -2648,6 +2651,61 @@ impl GuiApp {
                     dirty = true;
                 }
             });
+        });
+
+        ui.add_space(10.0);
+        self.theme.card(p.surface_container_low, 20.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(self.theme.section(tr("Что вам нравится?")));
+            ui.label(self.theme.label(tr(
+                "От этого зависят стартовые настройки — их всегда можно изменить ниже.",
+            )));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(self.theme.label(tr("Профиль")));
+                let chat = crate::tf!("Общаться с ИИ", "Chat with AI", "Charlar con IA");
+                let experiment = crate::tf!("Экспериментировать", "Experiment", "Experimentar");
+                let train = crate::tf!("Обучать", "Train", "Entrenar");
+                let cur = match self.settings.profile.as_str() {
+                    "experiment" => experiment.as_str(),
+                    "train" => train.as_str(),
+                    _ => chat.as_str(),
+                };
+                if let Some(v) = theme::segmented(
+                    ui,
+                    &self.theme,
+                    &[chat.as_str(), experiment.as_str(), train.as_str()],
+                    cur,
+                ) {
+                    let profile = if v == experiment {
+                        "experiment"
+                    } else if v == train {
+                        "train"
+                    } else {
+                        "chat"
+                    };
+                    crate::settings::apply_profile(&mut self.settings, profile);
+                    self.form.preset = self.settings.train_preset.clone();
+                    dirty = true;
+                }
+            });
+            let hint = match self.settings.profile.as_str() {
+                "experiment" => crate::tf!(
+                    "Агент и Think включены; профиль нагрузки work, хаб — Unsloth.",
+                    "Agent and Think enabled; load profile work, hub — Unsloth.",
+                    "Agente y Think activados; perfil work, hub — Unsloth."
+                ),
+                "train" => crate::tf!(
+                    "Профиль нагрузки max, хаб — под железо; агент и Think выключены.",
+                    "Load profile max, hub — runnable; agent and Think off.",
+                    "Perfil max, hub — ejecutable; agente y Think desactivados."
+                ),
+                _ => crate::tf!(
+                    "Чат, модели и хаб: агент, Think и веб-поиск выключены.",
+                    "Chat, models and hub: agent, Think and web search are off.",
+                    "Chat, modelos y hub: agente, Think y búsqueda web desactivados."
+                ),
+            };
+            ui.label(self.theme.label(hint));
         });
 
         ui.add_space(10.0);

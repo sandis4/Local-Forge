@@ -280,6 +280,8 @@ fn en(text: &'static str) -> &'static str {
         "Продолжить" => "Resume",
         "Профиль" => "Profile",
         "Профиль нагрузки" => "Load profile",
+        "Что вам нравится?" => "What do you enjoy?",
+        "От этого зависят стартовые настройки — их всегда можно изменить ниже." => "Starter settings depend on this — you can always change them below.",
         "Профиль: " => "Profile: ",
         "Публичный API" => "Public API",
         "Пути" => "Paths",

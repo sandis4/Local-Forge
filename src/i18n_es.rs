@@ -324,6 +324,8 @@ pub fn es(text: &'static str) -> &'static str {
         "Preview" => "Vista previa",
         "Process finished with code {code}. See the output above." => "El proceso terminó con el código {code}. Consulta la salida de arriba.",
         "Profile" => "Perfil",
+        "What do you enjoy?" => "¿Qué te gusta?",
+        "Starter settings depend on this — you can always change them below." => "La configuración inicial depende de esto; puedes cambiarla abajo en cualquier momento.",
         "Profile: " => "Perfil: ",
         "Progress" => "Progreso",
         "Project folder" => "Carpeta del proyecto",

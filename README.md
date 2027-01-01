@@ -27,7 +27,9 @@ section (each workspace lists its saved chats), the default workspace,
 “Ungrouped” chats and a user card. Light theme by default; **Dark** and
 **OLED** (true black) are available in Settings. On first launch a short
 onboarding introduces the app, confirms the language detected from the system,
-lets you pick the theme and requires model folders from LM Studio or Ollama.
+asks what you enjoy (chatting, experimenting or training) and sets starter
+defaults for it, lets you pick the theme and requires model folders from LM
+Studio or Ollama.
 At least one model folder from those apps is required before setup can
 finish; the **Model app required** step can re-scan after they are installed.
 The onboarding text and buttons are English; the selected language is applied
